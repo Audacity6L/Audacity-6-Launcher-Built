@@ -1,3 +1,5 @@
+<img width="1037" height="696" alt="image" src="https://github.com/user-attachments/assets/955c4c76-5ed9-4380-af40-639affd1d234" />
+
 # Audacity6 Launcher
 
 A lightweight, native **C++20 / Direct2D / WinHTTP** Windows launcher for **Audacity6** (~535 KB single executable — zero Electron bloat, zero embedded secrets, 100% open source).
@@ -42,6 +44,18 @@ To host your own community Update Node, serve a JSON file matching `manifest_exa
 ```
 
 Enter your URL under **Install → Update Node / Manifest URL**.
+
+---
+
+
+
+## Screenshots
+
+<img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/ce5fae20-ade1-45a8-a0c2-a7f3b7315352" />
+<img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/82f99cb8-844f-4195-8326-6e77f7a43198" />
+<img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/a0179aaa-c4dc-4beb-ac5c-65d4912178b4" />
+<img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/679b79b0-b973-41d1-aa5e-5f4e001648f2" />
+
 
 ---
 

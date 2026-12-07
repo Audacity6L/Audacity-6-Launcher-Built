@@ -56,6 +56,9 @@ Enter your URL under **Install → Update Node / Manifest URL**.
 <img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/a0179aaa-c4dc-4beb-ac5c-65d4912178b4" />
 <img width="1037" height="687" alt="image" src="https://github.com/user-attachments/assets/679b79b0-b973-41d1-aa5e-5f4e001648f2" />
 
+## Other links
+
+[Discord](https://discord.gg/USJFxrpCM4) - https://discord.gg/USJFxrpCM4
 
 ---
 

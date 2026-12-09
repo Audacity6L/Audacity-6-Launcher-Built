@@ -1,0 +1,16 @@
+# Build artifacts
+build/
+AudacityLauncher.exe
+*.obj
+*.res
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Local user config & signing certificates
+audacity_launcher.json
+*.pfx
+*.cer
+*.pvk
+*.spc

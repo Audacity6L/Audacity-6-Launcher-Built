@@ -1,0 +1,44 @@
+name: Build & Release AudacityLauncher
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile AudacityLauncher.exe
+        shell: cmd
+        run: |
+          rc /nologo /fo src\app.res src\app.rc
+          cl /nologo /utf-8 /O2 /std:c++20 /EHsc /MT /W3 /DUNICODE /D_UNICODE /Brepro src\main.cpp src\app.res /Fe:AudacityLauncher.exe /link /SUBSYSTEM:WINDOWS /PDBALTPATH:AudacityLauncher.pdb user32.lib gdi32.lib dwmapi.lib d2d1.lib dwrite.lib windowscodecs.lib winhttp.lib shell32.lib ole32.lib uuid.lib comdlg32.lib
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash -Path AudacityLauncher.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$h  AudacityLauncher.exe" | Set-Content -Path SHA256SUMS.txt -Encoding UTF8
+          Get-Content SHA256SUMS.txt
+
+      - name: Upload Release Assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            AudacityLauncher.exe
+            SHA256SUMS.txt
+          generate_release_notes: true

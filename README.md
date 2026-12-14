@@ -58,7 +58,7 @@ Enter your URL under **Install → Update Node / Manifest URL**.
 
 ## Other links
 
-[Discord](https://discord.gg/USJFxrpCM4) - https://discord.gg/USJFxrpCM4
+- [Official Discord](https://discord.gg/USJFxrpCM4) - https://discord.gg/USJFxrpCM4
 
 ---
 

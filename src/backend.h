@@ -399,22 +399,41 @@ public:
         return false;
     }
 
-    bool start_server(const fs::path& game_dir, std::wstring& msg) {
+    bool start_server(
+        const fs::path& game_dir,
+        std::wstring& msg,
+        const std::wstring& server_name = L"",
+        int max_players = 32,
+        const std::wstring& room_code = L"",
+        const std::wstring& trust = L"verified",
+        const std::wstring& mods_csv = L""
+    ) {
         if (is_server_running()) {
             msg = L"Multiplayer server is already running.";
             return true;
         }
         fs::path direct_rel = game_dir / L"Audacity6\\target\\release\\audacity6-server.exe";
         fs::path direct_dbg = game_dir / L"Audacity6\\target\\debug\\audacity6-server.exe";
+        fs::path direct_root = game_dir / L"audacity6-server.exe";
         fs::path bat = game_dir / L"Start_MultiplayerServer.bat";
+
+        std::wstring args;
+        if (!server_name.empty()) args += L" --name \"" + server_name + L"\"";
+        if (max_players > 0) args += L" --max-players " + std::to_wstring(max_players);
+        if (!room_code.empty()) args += L" --room \"" + room_code + L"\"";
+        args += L" --trust " + (trust == L"community" ? std::wstring(L"community") : std::wstring(L"verified"));
+        if (!mods_csv.empty()) args += L" --mods \"" + mods_csv + L"\"";
 
         std::wstring cmd;
         fs::path cwd = game_dir;
         if (fs::exists(direct_rel)) {
-            cmd = L"\"" + direct_rel.wstring() + L"\"";
+            cmd = L"\"" + direct_rel.wstring() + L"\"" + args;
             cwd = game_dir / L"Audacity6";
+        } else if (fs::exists(direct_root)) {
+            cmd = L"\"" + direct_root.wstring() + L"\"" + args;
+            cwd = game_dir;
         } else if (fs::exists(direct_dbg)) {
-            cmd = L"\"" + direct_dbg.wstring() + L"\"";
+            cmd = L"\"" + direct_dbg.wstring() + L"\"" + args;
             cwd = game_dir / L"Audacity6";
         } else if (fs::exists(bat)) {
             cmd = L"cmd.exe /c \"" + bat.wstring() + L"\"";
@@ -434,7 +453,7 @@ public:
         CloseHandle(pi.hThread);
         std::lock_guard<std::mutex> lk(mu_);
         server_proc_ = pi.hProcess;
-        msg = L"Dedicated Server started on UDP :30120!";
+        msg = L"Dedicated Server started with live Tunnel (" + (trust == L"community" ? std::wstring(L"COMMUNITY BUILT") : std::wstring(L"VERIFIED")) + L")!";
         return true;
     }
 

@@ -25,7 +25,7 @@ jobs:
         shell: cmd
         run: |
           rc /nologo /fo src\app.res src\app.rc
-          cl /nologo /utf-8 /O2 /std:c++20 /EHsc /MT /W3 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /Brepro src\main.cpp src\app.res /Fe:AudacityLauncher.exe /link /SUBSYSTEM:WINDOWS /PDBALTPATH:AudacityLauncher.pdb user32.lib gdi32.lib advapi32.lib dwmapi.lib d2d1.lib dwrite.lib windowscodecs.lib winhttp.lib shell32.lib ole32.lib uuid.lib comdlg32.lib
+          cl /nologo /utf-8 /O2 /std:c++20 /EHsc /MT /W3 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /Brepro src\main.cpp src\app.res /Fe:AudacityLauncher.exe /link /SUBSYSTEM:WINDOWS /PDBALTPATH:AudacityLauncher.pdb user32.lib gdi32.lib advapi32.lib bcrypt.lib dwmapi.lib d2d1.lib dwrite.lib windowscodecs.lib winhttp.lib shell32.lib ole32.lib uuid.lib comdlg32.lib
 
       - name: Generate SHA-256 checksum
         shell: pwsh

@@ -35,7 +35,7 @@ cl /nologo /utf-8 /std:c++20 /O2 /MT /EHsc /W3 /Brepro /DUNICODE /D_UNICODE /DWI
     /Fo:build\ ^
     /Fe:AudacityLauncher.exe ^
     /link /SUBSYSTEM:WINDOWS /PDBALTPATH:AudacityLauncher.pdb ^
-    d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib winhttp.lib ole32.lib shell32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib
+    d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib winhttp.lib ole32.lib shell32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib bcrypt.lib
 
 if errorlevel 1 (
     echo [FAILED] Build error.

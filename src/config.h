@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 
 namespace audacity {
 
-inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.3";
+inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.4";
 inline constexpr const wchar_t* OFFICIAL_MANIFEST_URL = L"https://audacity-bot.auda6.workers.dev/manifest.json";
 
 inline bool is_custom_manifest_url(const std::wstring& url) {
@@ -77,6 +77,11 @@ struct LauncherConfig {
     std::wstring port_path_foxhound;
     std::wstring port_path_darner;
     std::wstring port_path_custom;
+
+    // Easy Server Creator settings
+    std::wstring host_server_name = L"My Audacity6 Server";
+    std::wstring host_room_code = L"";
+    int host_max_players = 32;
 };
 
 struct ManifestInfo {
@@ -272,6 +277,12 @@ inline LauncherConfig load_launcher_config() {
     load_w("port_path_foxhound", cfg.port_path_foxhound);
     load_w("port_path_darner", cfg.port_path_darner);
     load_w("port_path_custom", cfg.port_path_custom);
+    load_w("host_server_name", cfg.host_server_name);
+    load_w("host_room_code", cfg.host_room_code);
+    cfg.host_max_players = json_get_int(raw, "host_max_players", 32);
+    if (cfg.host_max_players != 8 && cfg.host_max_players != 16 && cfg.host_max_players != 32 && cfg.host_max_players != 64) {
+        cfg.host_max_players = 32;
+    }
     if (cfg.logo_position != L"top-right" && cfg.logo_position != L"bottom-right" &&
         cfg.logo_position != L"top-left" && cfg.logo_position != L"bottom-left") {
         cfg.logo_position = L"top-right";
@@ -331,7 +342,10 @@ inline void save_launcher_config(const LauncherConfig& cfg) {
         << "  \"port_path_revictory\": \"" << json_escape(wide_to_utf8(cfg.port_path_revictory)) << "\",\n"
         << "  \"port_path_foxhound\": \"" << json_escape(wide_to_utf8(cfg.port_path_foxhound)) << "\",\n"
         << "  \"port_path_darner\": \"" << json_escape(wide_to_utf8(cfg.port_path_darner)) << "\",\n"
-        << "  \"port_path_custom\": \"" << json_escape(wide_to_utf8(cfg.port_path_custom)) << "\"\n"
+        << "  \"port_path_custom\": \"" << json_escape(wide_to_utf8(cfg.port_path_custom)) << "\",\n"
+        << "  \"host_server_name\": \"" << json_escape(wide_to_utf8(cfg.host_server_name)) << "\",\n"
+        << "  \"host_room_code\": \"" << json_escape(wide_to_utf8(cfg.host_room_code)) << "\",\n"
+        << "  \"host_max_players\": " << cfg.host_max_players << "\n"
         << "}\n";
 }
 

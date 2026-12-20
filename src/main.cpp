@@ -3,6 +3,7 @@
 #include "i18n.h"
 #include "logo_data.h"
 #include "ports.h"
+#include "server_browser.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -28,9 +29,11 @@ constexpr float SIDEBAR_W = 224.0f;
 constexpr float BOTTOM_BAR_Y = 582.0f;
 constexpr UINT WM_APP_REFRESH = WM_APP + 10;
 
-constexpr int ID_EDIT_MANIFEST = 1001;
-constexpr int ID_EDIT_SERVER   = 1002;
-constexpr int ID_EDIT_NAME     = 1003;
+constexpr int ID_EDIT_MANIFEST  = 1001;
+constexpr int ID_EDIT_SERVER    = 1002;
+constexpr int ID_EDIT_NAME      = 1003;
+constexpr int ID_EDIT_HOST_NAME = 1004;
+constexpr int ID_EDIT_HOST_ROOM = 1005;
 
 enum class Tab {
     Play,
@@ -69,6 +72,33 @@ enum class BtnId {
     LinkInstall,
     LinkPorts,
     // Multi-Port / Compatibility Host actions
+    CopyTunnelCode,
+    MpSubBrowser,
+    MpSubHost,
+    MpSubMods,
+    MpRefreshServers,
+    MpJoinSelected,
+    MpSrvCard0,
+    MpSrvCard1,
+    MpSrvCard2,
+    MpSrvCard3,
+    MpSrvPrevPage,
+    MpSrvNextPage,
+    HostMax8,
+    HostMax16,
+    HostMax32,
+    HostMax64,
+    SrvModCard0,
+    SrvModCard1,
+    SrvModCard2,
+    SrvModCard3,
+    SrvModAddLocal,
+    SrvModRemove,
+    SrvModOpenDir,
+    PwModPrev,
+    PwModNext,
+    PwModInstall,
+    PwModRefresh,
     PortCard0,
     PortCard1,
     PortCard2,
@@ -178,6 +208,8 @@ public:
     HWND edit_manifest = nullptr;
     HWND edit_server = nullptr;
     HWND edit_name = nullptr;
+    HWND edit_host_name = nullptr;
+    HWND edit_host_room = nullptr;
     HFONT edit_font = nullptr;
     HBRUSH edit_bg_brush = nullptr;
 
@@ -229,6 +261,17 @@ public:
     int save_page = 0;
     std::wstring save_status_msg;
     std::vector<PortStatus> available_ports;
+    // Multiplayer Server Browser & Server Mods state
+    int mp_view = 0; // 0 = Server Browser, 1 = Create & Host, 2 = Server Mods
+    std::vector<LiveServerEntry> live_servers;
+    int selected_server = 0;
+    int server_page = 0;
+    std::wstring server_browser_status;
+    std::vector<ServerModEntry> server_mods;
+    int selected_srv_mod = 0;
+    std::vector<PortWatchMod> pw_mods;
+    int selected_pw_mod = 0;
+    std::wstring pw_status_msg;
     std::mutex state_mu;
     std::deque<std::wstring> logs;
 
@@ -306,16 +349,24 @@ public:
 
         edit_server = CreateWindowExW(0, L"EDIT", cfg.server_addr.c_str(),
             WS_CHILD | ES_AUTOHSCROLL,
-            274, 174, 330, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_SERVER, hinst, nullptr);
+            274, 174, 320, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_SERVER, hinst, nullptr);
         edit_name = CreateWindowExW(0, L"EDIT", cfg.player_name.c_str(),
             WS_CHILD | ES_AUTOHSCROLL,
             638, 174, 344, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_NAME, hinst, nullptr);
+        edit_host_name = CreateWindowExW(0, L"EDIT", cfg.host_server_name.c_str(),
+            WS_CHILD | ES_AUTOHSCROLL,
+            274, 194, 356, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_HOST_NAME, hinst, nullptr);
+        edit_host_room = CreateWindowExW(0, L"EDIT", cfg.host_room_code.c_str(),
+            WS_CHILD | ES_AUTOHSCROLL,
+            666, 194, 320, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_HOST_ROOM, hinst, nullptr);
         edit_manifest = CreateWindowExW(0, L"EDIT", cfg.manifest_url.c_str(),
             WS_CHILD | ES_AUTOHSCROLL,
             274, 488, 514, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_MANIFEST, hinst, nullptr);
 
         SendMessageW(edit_server, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_name, WM_SETFONT, (WPARAM)edit_font, TRUE);
+        SendMessageW(edit_host_name, WM_SETFONT, (WPARAM)edit_font, TRUE);
+        SendMessageW(edit_host_room, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_manifest, WM_SETFONT, (WPARAM)edit_font, TRUE);
 
         refresh_verification();
@@ -398,6 +449,17 @@ public:
         return ps ? ps->spec.name : L"Audacity6";
     }
 
+    std::wstring read_active_tunnel_code() const {
+        if (cfg.game_dir.empty()) return L"";
+        fs::path p = fs::path(cfg.game_dir) / L"logs" / L"tunnel_room.txt";
+        std::ifstream in(p, std::ios::binary);
+        if (!in) return L"";
+        std::string line;
+        std::getline(in, line);
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+        return utf8_to_wide(line);
+    }
+
     std::wstring read_edit(HWND h) {
         int len = GetWindowTextLengthW(h);
         std::wstring s(len, L'\0');
@@ -409,6 +471,13 @@ public:
         cfg.manifest_url = read_edit(edit_manifest);
         cfg.server_addr = read_edit(edit_server);
         cfg.player_name = read_edit(edit_name);
+        if (edit_host_name) {
+            std::wstring hn = read_edit(edit_host_name);
+            if (!hn.empty()) cfg.host_server_name = hn;
+        }
+        if (edit_host_room) {
+            cfg.host_room_code = read_edit(edit_host_room);
+        }
         if (cfg.server_addr.empty()) cfg.server_addr = L"127.0.0.1:30120";
         if (cfg.player_name.empty()) cfg.player_name = L"Player";
         if (cfg.active_profile >= 0 && cfg.active_profile < (int)cfg.profiles.size()) {
@@ -424,9 +493,89 @@ public:
 
     void sync_tab_controls() {
         bool hide_all = is_rip_active() || show_session_summary;
-        ShowWindow(edit_server,   (!hide_all && active_tab == Tab::Multiplayer) ? SW_SHOW : SW_HIDE);
-        ShowWindow(edit_name,     (!hide_all && active_tab == Tab::Multiplayer) ? SW_SHOW : SW_HIDE);
-        ShowWindow(edit_manifest, (!hide_all && active_tab == Tab::Install)     ? SW_SHOW : SW_HIDE);
+        ShowWindow(edit_server,    (!hide_all && active_tab == Tab::Multiplayer && mp_view == 0) ? SW_SHOW : SW_HIDE);
+        ShowWindow(edit_name,      SW_HIDE);
+        ShowWindow(edit_host_name, (!hide_all && active_tab == Tab::Multiplayer && mp_view == 1) ? SW_SHOW : SW_HIDE);
+        ShowWindow(edit_host_room, (!hide_all && active_tab == Tab::Multiplayer && mp_view == 1) ? SW_SHOW : SW_HIDE);
+        ShowWindow(edit_manifest,  (!hide_all && active_tab == Tab::Install) ? SW_SHOW : SW_HIDE);
+    }
+
+    void refresh_live_servers_async() {
+        std::wstring api = cfg.auth_api_url;
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            server_browser_status = L"Refreshing live server list...";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        std::thread([this, api]() {
+            std::vector<LiveServerEntry> list;
+            std::wstring err;
+            bool ok = fetch_live_servers(api, list, err);
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                if (ok) {
+                    live_servers = std::move(list);
+                    if (selected_server >= (int)live_servers.size()) selected_server = 0;
+                    server_browser_status = live_servers.empty()
+                        ? L"No public tunneled servers online yet — switch to 'Create & Host Server' to start one!"
+                        : (L"Found " + std::to_wstring(live_servers.size()) + L" live server(s).");
+                } else {
+                    server_browser_status = L"Relay unreachable: " + err;
+                }
+            }
+            if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 1, 0);
+        }).detach();
+    }
+
+    void refresh_portwatch_mods_async() {
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            pw_status_msg = L"Loading verified catalog from portwatch-vi.xyz...";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        std::thread([this]() {
+            std::vector<PortWatchMod> list;
+            std::wstring err;
+            bool ok = fetch_portwatch_mods(list, err);
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                if (ok) {
+                    pw_mods = std::move(list);
+                    if (selected_pw_mod >= (int)pw_mods.size()) selected_pw_mod = 0;
+                    pw_status_msg = L"Loaded " + std::to_wstring(pw_mods.size()) + L" verified PortWatch VI mods.";
+                } else {
+                    pw_status_msg = L"Could not load PortWatch catalog: " + err;
+                }
+            }
+            if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 1, 0);
+        }).detach();
+    }
+
+    void install_selected_pw_mod_async() {
+        PortWatchMod target;
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            if (selected_pw_mod < 0 || selected_pw_mod >= (int)pw_mods.size()) return;
+            target = pw_mods[selected_pw_mod];
+            pw_status_msg = L"Downloading & verifying " + target.name + L"...";
+        }
+        if (busy.exchange(true)) return;
+        fs::path gdir = cfg.game_dir;
+        rebuild_buttons();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        std::thread([this, target, gdir]() {
+            std::wstring msg;
+            install_portwatch_server_mod(target, gdir, [this](const std::wstring& l) { add_log(l); }, msg);
+            add_log(msg);
+            auto mods = scan_and_verify_server_mods(gdir);
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                pw_status_msg = msg;
+                server_mods = std::move(mods);
+            }
+            busy.store(false);
+            if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 1, 0);
+        }).detach();
     }
 
     void open_session_summary(bool bring_to_front) {
@@ -615,17 +764,84 @@ public:
                 });
             }
         } else if (active_tab == Tab::Multiplayer) {
-            buttons.push_back({ BtnId::QuickJoin,  { 264, 238, 488, 282 },
-                discord_verified.load() ? L"Join Server" : L"Link Discord to Join",
-                L"", BtnStyle::PrimaryAccent, mp_ready, false });
-            buttons.push_back({ BtnId::HostServer, { 502, 238, 738, 282 }, hosting ? L"Server Running (:30120)" : L"Host Dedicated Server", L"", BtnStyle::SecondaryDark, server_ok, hosting });
-            buttons.push_back({ BtnId::Disconnect, { 752, 238, 996, 282 }, L"Disconnect / Stop", L"", BtnStyle::DangerSubtle, !busy.load(), false });
+            // Sub-mode switcher pills
+            buttons.push_back({ BtnId::MpSubBrowser, { 264, 112, 424, 144 }, L"Server Browser",      L"", BtnStyle::PillToggle, true, mp_view == 0 });
+            buttons.push_back({ BtnId::MpSubHost,    { 434, 112, 622, 144 }, L"Create & Host Server", L"", BtnStyle::PillToggle, true, mp_view == 1 });
+            buttons.push_back({ BtnId::MpSubMods,    { 632, 112, 792, 144 }, L"Server Mods",          L"", BtnStyle::PillToggle, true, mp_view == 2 });
             if (discord_verified.load()) {
-                buttons.push_back({ BtnId::UnlinkDiscord, { 836, 330, 976, 366 }, L"Unlink Discord", L"", BtnStyle::DangerSubtle, true, false });
+                buttons.push_back({ BtnId::UnlinkDiscord, { 812, 112, 996, 144 }, L"Discord Verified (Unlink)", L"", BtnStyle::SecondaryDark, true, true });
             } else {
-                buttons.push_back({ BtnId::ConnectDiscord, { 776, 330, 976, 366 },
+                buttons.push_back({ BtnId::ConnectDiscord, { 812, 112, 996, 144 },
                     auth_polling.load() ? L"Waiting for Browser..." : L"Connect Discord",
                     L"", BtnStyle::PrimaryAccent, !auth_polling.load(), false });
+            }
+
+            if (mp_view == 0) {
+                // Direct connect + Browser toolbar
+                buttons.push_back({ BtnId::QuickJoin,        { 614, 166, 756, 202 }, L"Join Address",  L"", BtnStyle::SecondaryDark, mp_ready, false });
+                buttons.push_back({ BtnId::MpRefreshServers, { 764, 166, 874, 202 }, L"Refresh",       L"", BtnStyle::SecondaryDark, true, false });
+                bool has_sel = false;
+                {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    has_sel = (selected_server >= 0 && selected_server < (int)live_servers.size());
+                    static const BtnId kSrvIds[4] = { BtnId::MpSrvCard0, BtnId::MpSrvCard1, BtnId::MpSrvCard2, BtnId::MpSrvCard3 };
+                    int start_idx = server_page * 4;
+                    float sy = 216.0f;
+                    for (int i = 0; i < 4; ++i) {
+                        int idx = start_idx + i;
+                        if (idx >= (int)live_servers.size()) break;
+                        const auto& s = live_servers[idx];
+                        bool is_ver = (s.trust != L"community");
+                        std::wstring badge = is_ver ? L"[VERIFIED]" : L"[COMMUNITY BUILT]";
+                        std::wstring sub = badge + L"  |  " + std::to_wstring(s.players) + L"/" + std::to_wstring(s.max_players)
+                            + L" players  |  tunnel://" + s.room
+                            + (s.mods_summary.empty() ? L"  |  Vanilla" : (L"  |  Mods: " + s.mods_summary));
+                        buttons.push_back({ kSrvIds[i], { 264, sy, 996, sy + 72 }, s.server_name, sub, BtnStyle::PortCard, true, selected_server == idx, is_ver });
+                        sy += 80.0f;
+                    }
+                    if (live_servers.size() > 4) {
+                        buttons.push_back({ BtnId::MpSrvPrevPage, { 264, 540, 344, 566 }, L"< Prev", L"", BtnStyle::SecondaryDark, server_page > 0, false });
+                        buttons.push_back({ BtnId::MpSrvNextPage, { 354, 540, 434, 566 }, L"Next >", L"", BtnStyle::SecondaryDark, (server_page + 1) * 4 < (int)live_servers.size(), false });
+                    }
+                }
+                buttons.push_back({ BtnId::MpJoinSelected, { 882, 166, 996, 202 }, L"Join Selected", L"", BtnStyle::PrimaryAccent, mp_ready && has_sel, false });
+            } else if (mp_view == 1) {
+                // Easy Server Creator controls
+                buttons.push_back({ BtnId::HostMax8,  { 264, 250, 326, 282 }, L"8",  L"", BtnStyle::PillToggle, true, cfg.host_max_players == 8 });
+                buttons.push_back({ BtnId::HostMax16, { 334, 250, 396, 282 }, L"16", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 16 });
+                buttons.push_back({ BtnId::HostMax32, { 404, 250, 466, 282 }, L"32", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 32 });
+                buttons.push_back({ BtnId::HostMax64, { 474, 250, 536, 282 }, L"64", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 64 });
+
+                buttons.push_back({ BtnId::HostServer, { 264, 316, 584, 362 },
+                    hosting ? L"Server Running (Live Tunnel Active)" : L"Create & Start Server (Tunnel)",
+                    L"", BtnStyle::PrimaryAccent, server_ok && !hosting, hosting });
+                buttons.push_back({ BtnId::Disconnect, { 596, 316, 764, 362 }, L"Stop Server", L"", BtnStyle::DangerSubtle, hosting, false });
+                buttons.push_back({ BtnId::CopyTunnelCode, { 776, 316, 996, 362 }, L"Copy Tunnel Code", L"", BtnStyle::SecondaryDark, hosting && !read_active_tunnel_code().empty(), false });
+            } else {
+                // Server Mods manager
+                bool has_mod_sel = false;
+                bool has_pw = false;
+                {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    has_mod_sel = (selected_srv_mod >= 0 && selected_srv_mod < (int)server_mods.size());
+                    has_pw = !pw_mods.empty();
+                    static const BtnId kModIds[4] = { BtnId::SrvModCard0, BtnId::SrvModCard1, BtnId::SrvModCard2, BtnId::SrvModCard3 };
+                    float my = 216.0f;
+                    for (int i = 0; i < (int)server_mods.size() && i < 4; ++i) {
+                        const auto& m = server_mods[i];
+                        std::wstring sub = (m.verified ? L"VERIFIED (PortWatch)  |  " : L"COMMUNITY BUILT  |  ") + m.filename;
+                        buttons.push_back({ kModIds[i], { 264, my, 620, my + 70 }, m.display_name, sub, BtnStyle::PortCard, true, selected_srv_mod == i, m.verified });
+                        my += 78.0f;
+                    }
+                }
+                buttons.push_back({ BtnId::SrvModAddLocal, { 264, 166, 468, 200 }, L"+ Add Local Mod (.dll/.asi)", L"", BtnStyle::SecondaryDark, !busy.load(), false });
+                buttons.push_back({ BtnId::SrvModRemove,   { 478, 166, 620, 200 }, L"Remove Mod",                L"", BtnStyle::DangerSubtle, has_mod_sel && !busy.load(), false });
+                buttons.push_back({ BtnId::PwModRefresh,   { 636, 166, 818, 200 }, L"Refresh PortWatch",         L"", BtnStyle::SecondaryDark, !busy.load(), false });
+                buttons.push_back({ BtnId::SrvModOpenDir,  { 828, 166, 996, 200 }, L"Open Mods Folder",          L"", BtnStyle::SecondaryDark, true, false });
+
+                buttons.push_back({ BtnId::PwModPrev,    { 654, 434, 738, 466 }, L"< Prev", L"", BtnStyle::SecondaryDark, has_pw && !busy.load(), false });
+                buttons.push_back({ BtnId::PwModNext,    { 746, 434, 830, 466 }, L"Next >", L"", BtnStyle::SecondaryDark, has_pw && !busy.load(), false });
+                buttons.push_back({ BtnId::PwModInstall, { 654, 476, 978, 514 }, busy.load() ? L"Downloading & Verifying..." : L"Install Verified Mod (SHA-256)", L"", BtnStyle::PrimaryAccent, has_pw && !busy.load(), false });
             }
         } else if (active_tab == Tab::Settings) {
             // Row 1: Resolution pills (incl. 3440x1440 Ultrawide)
@@ -998,7 +1214,170 @@ public:
                 available_ports = scan_available_ports(cfg, verify);
                 switch_tab(Tab::Ports);
                 break;
-            case BtnId::TabMultiplayer: switch_tab(Tab::Multiplayer); break;
+            case BtnId::TabMultiplayer:
+                {
+                    auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    server_mods = std::move(mods);
+                }
+                switch_tab(Tab::Multiplayer);
+                refresh_live_servers_async();
+                break;
+            case BtnId::MpSubBrowser:
+                mp_view = 0;
+                sync_tab_controls();
+                rebuild_buttons();
+                refresh_live_servers_async();
+                break;
+            case BtnId::MpSubHost:
+                mp_view = 1;
+                {
+                    auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    server_mods = std::move(mods);
+                }
+                sync_tab_controls();
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::MpSubMods:
+                mp_view = 2;
+                {
+                    auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    server_mods = std::move(mods);
+                }
+                sync_tab_controls();
+                rebuild_buttons();
+                if (pw_mods.empty()) refresh_portwatch_mods_async();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::MpRefreshServers:
+                refresh_live_servers_async();
+                break;
+            case BtnId::MpSrvCard0: case BtnId::MpSrvCard1: case BtnId::MpSrvCard2: case BtnId::MpSrvCard3:
+                selected_server = server_page * 4 + ((int)id - (int)BtnId::MpSrvCard0);
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::MpSrvPrevPage:
+                if (server_page > 0) --server_page;
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::MpSrvNextPage:
+                if ((server_page + 1) * 4 < (int)live_servers.size()) ++server_page;
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::MpJoinSelected: {
+                std::wstring target_addr;
+                std::wstring sname;
+                {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    if (selected_server >= 0 && selected_server < (int)live_servers.size()) {
+                        target_addr = L"tunnel://" + live_servers[selected_server].room;
+                        sname = live_servers[selected_server].server_name;
+                    }
+                }
+                if (!target_addr.empty()) {
+                    cfg.server_addr = target_addr;
+                    if (edit_server) SetWindowTextW(edit_server, target_addr.c_str());
+                    save_launcher_config(cfg);
+                    write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, true);
+                    add_log(L"Joining '" + sname + L"' (" + target_addr + L")...");
+                    procs.launch_game(cfg.game_dir, cfg, msg);
+                    add_log(msg);
+                }
+                break;
+            }
+            case BtnId::HostMax8:  cfg.host_max_players = 8;  save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostMax16: cfg.host_max_players = 16; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostMax32: cfg.host_max_players = 32; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostMax64: cfg.host_max_players = 64; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::SrvModCard0: case BtnId::SrvModCard1: case BtnId::SrvModCard2: case BtnId::SrvModCard3:
+                selected_srv_mod = (int)id - (int)BtnId::SrvModCard0;
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::SrvModAddLocal: {
+                IFileOpenDialog* dlg = nullptr;
+                if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+                    COMDLG_FILTERSPEC filters[1] = { { L"Server Mods (*.dll;*.asi)", L"*.dll;*.asi" } };
+                    dlg->SetFileTypes(1, filters);
+                    dlg->SetTitle(L"Add Local Community Mod (.dll / .asi)");
+                    if (SUCCEEDED(dlg->Show(hwnd))) {
+                        IShellItem* item = nullptr;
+                        if (SUCCEEDED(dlg->GetResult(&item))) {
+                            PWSTR path = nullptr;
+                            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                                std::wstring mmsg;
+                                install_local_server_mod(fs::path(path), cfg.game_dir, mmsg);
+                                add_log(mmsg);
+                                CoTaskMemFree(path);
+                                auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                                {
+                                    std::lock_guard<std::mutex> lk(state_mu);
+                                    server_mods = std::move(mods);
+                                }
+                                rebuild_buttons();
+                                InvalidateRect(hwnd, nullptr, FALSE);
+                            }
+                            item->Release();
+                        }
+                    }
+                    dlg->Release();
+                }
+                break;
+            }
+            case BtnId::SrvModRemove: {
+                std::wstring fn;
+                {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    if (selected_srv_mod >= 0 && selected_srv_mod < (int)server_mods.size()) {
+                        fn = server_mods[selected_srv_mod].filename;
+                    }
+                }
+                if (!fn.empty()) {
+                    std::error_code ec;
+                    fs::remove(server_mods_dir(cfg.game_dir) / fn, ec);
+                    add_log(L"Removed server mod: " + fn);
+                    auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                    {
+                        std::lock_guard<std::mutex> lk(state_mu);
+                        server_mods = std::move(mods);
+                        if (selected_srv_mod >= (int)server_mods.size()) selected_srv_mod = 0;
+                    }
+                    rebuild_buttons();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                break;
+            }
+            case BtnId::SrvModOpenDir: {
+                fs::path d = server_mods_dir(cfg.game_dir);
+                std::error_code ec;
+                fs::create_directories(d, ec);
+                ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                break;
+            }
+            case BtnId::PwModPrev: {
+                std::lock_guard<std::mutex> lk(state_mu);
+                if (!pw_mods.empty()) selected_pw_mod = (selected_pw_mod - 1 + (int)pw_mods.size()) % (int)pw_mods.size();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+            case BtnId::PwModNext: {
+                std::lock_guard<std::mutex> lk(state_mu);
+                if (!pw_mods.empty()) selected_pw_mod = (selected_pw_mod + 1) % (int)pw_mods.size();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+            case BtnId::PwModRefresh:
+                refresh_portwatch_mods_async();
+                break;
+            case BtnId::PwModInstall:
+                install_selected_pw_mod_async();
+                break;
             case BtnId::TabSettings:    switch_tab(Tab::Settings); break;
             case BtnId::TabProfiles:    switch_tab(Tab::Profiles); break;
             case BtnId::TabSaves:
@@ -1101,11 +1480,35 @@ public:
                 procs.launch_game(cfg.game_dir, cfg, msg);
                 add_log(msg);
                 break;
-            case BtnId::HostServer:
-                procs.start_server(cfg.game_dir, msg);
+            case BtnId::CopyTunnelCode: {
+                std::wstring code = read_active_tunnel_code();
+                if (!code.empty()) {
+                    copy_text_to_clipboard(hwnd, code);
+                    add_log(L"Copied tunnel code to clipboard: " + code);
+                }
+                break;
+            }
+            case BtnId::HostServer: {
+                auto mods = scan_and_verify_server_mods(cfg.game_dir);
+                bool verified = is_server_mod_set_verified(mods);
+                std::wstring mods_csv = join_server_mod_names(mods);
+                {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    server_mods = mods;
+                }
+                procs.start_server(
+                    cfg.game_dir,
+                    msg,
+                    cfg.host_server_name,
+                    cfg.host_max_players,
+                    cfg.host_room_code,
+                    verified ? L"verified" : L"community",
+                    mods_csv
+                );
                 add_log(msg);
                 refresh_verification();
                 break;
+            }
             case BtnId::Disconnect: {
                 bool stopped = procs.stop_server();
                 if (!cfg.game_dir.empty()) {
@@ -1583,36 +1986,114 @@ public:
 
     void render_multiplayer_tab() {
         draw_text(L"Multiplayer", { 264, 34, 700, 68 }, tf_hero, 0xFDF2F4);
-        draw_text(L"Connect to a dedicated Audacity6 UDP server or host one locally for friends.", { 264, 76, 960, 100 }, tf_body, 0x9C8894);
-        draw_line(264, 114, 1004, 114, 0x241E28);
+        draw_text(L"Browse live tunneled servers, host your own in 1 click (no port forwarding), or install PortWatch-verified server mods.", { 264, 76, 996, 100 }, tf_body, 0x9C8894);
+        draw_line(264, 154, 1004, 154, 0x241E28);
 
-        draw_text(L"SERVER ADDRESS (IP : PORT)", { 264, 138, 580, 156 }, tf_label, 0xD9A3AE);
-        fill_round({ 264, 164, 614, 204 }, 0x141218, 8.0f);
-        stroke_round({ 264, 164, 614, 204 }, 0x322838, 8.0f);
+        if (mp_view == 0) {
+            // Direct Connect input box
+            fill_round({ 264, 166, 604, 202 }, 0x141218, 8.0f);
+            stroke_round({ 264, 166, 604, 202 }, 0x322838, 8.0f);
 
-        draw_text(L"PLAYER NAME", { 628, 138, 980, 156 }, tf_label, 0xD9A3AE);
-        fill_round({ 628, 164, 996, 204 }, 0x141218, 8.0f);
-        stroke_round({ 628, 164, 996, 204 }, 0x322838, 8.0f);
+            std::lock_guard<std::mutex> lk(state_mu);
+            if (live_servers.empty()) {
+                fill_round({ 264, 218, 996, 360 }, 0x141218, 10.0f);
+                stroke_round({ 264, 218, 996, 360 }, 0x28202D, 10.0f);
+                draw_text(L"No live servers in the relay directory yet", { 286, 242, 960, 270 }, tf_h2, 0xFDF2F4);
+                draw_text(server_browser_status.empty()
+                    ? L"Click 'Create & Host Server' above to launch your own tunneled server — it appears here automatically!"
+                    : server_browser_status,
+                    { 286, 276, 960, 324 }, tf_body, 0x9C8894);
+            } else {
+                draw_text(server_browser_status, { 450, 546, 996, 566 }, tf_muted, 0x9C8894);
+            }
+        } else if (mp_view == 1) {
+            // Easy Server Creator
+            draw_text(L"SERVER NAME (SHOWN IN BROWSER)", { 264, 166, 620, 182 }, tf_label, 0xD9A3AE);
+            fill_round({ 264, 186, 640, 222 }, 0x141218, 8.0f);
+            stroke_round({ 264, 186, 640, 222 }, 0x322838, 8.0f);
 
-        fill_round({ 264, 310, 996, 404 }, 0x141218, 10.0f);
-        stroke_round({ 264, 310, 996, 404 }, discord_verified.load() ? 0x34D399 : 0xC66381, 10.0f);
-        draw_text(L"DISCORD ACCOUNT (REQUIRED FOR ONLINE MULTIPLAYER)", { 286, 324, 760, 342 }, tf_label, 0xD9A3AE);
-        if (discord_verified.load()) {
-            draw_dot(292, 366, 4.5f, 0x34D399);
-            draw_text(L"Verified Account Linked: " + cfg.discord_username + L" (ID: " + cfg.discord_id + L")",
-                      { 308, 355, 820, 380 }, tf_h2, 0x34D399);
+            draw_text(L"CUSTOM ROOM CODE (LEAVE EMPTY FOR AUTO)", { 656, 166, 996, 182 }, tf_label, 0xD9A3AE);
+            fill_round({ 656, 186, 996, 222 }, 0x141218, 8.0f);
+            stroke_round({ 656, 186, 996, 222 }, 0x322838, 8.0f);
+
+            draw_text(L"MAX PLAYERS", { 264, 232, 520, 248 }, tf_label, 0xD9A3AE);
+
+            // Live Trust Badge Card
+            bool all_ver = true;
+            size_t mod_cnt = 0;
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                all_ver = is_server_mod_set_verified(server_mods);
+                mod_cnt = server_mods.size();
+            }
+            fill_round({ 554, 234, 996, 298 }, 0x141218, 10.0f);
+            stroke_round({ 554, 234, 996, 298 }, all_ver ? 0x34D399 : 0xF59E0B, 10.0f);
+            draw_text(L"SERVER MOD TRUST BADGE", { 572, 242, 820, 258 }, tf_label, 0xD9A3AE);
+            draw_text(all_ver ? L"VERIFIED (PortWatch Mods Only)" : L"COMMUNITY BUILT (Custom Mods)",
+                      { 572, 260, 980, 286 }, tf_h2, all_ver ? 0x34D399 : 0xFCD34D);
+            wchar_t mcnt[64];
+            swprintf_s(mcnt, L"%zu mod(s) installed", mod_cnt);
+            draw_text(mcnt, { 846, 242, 984, 258 }, tf_muted, 0x9C8894);
+
+            // Live Tunnel Status Card
+            bool hosting = procs.is_server_running();
+            std::wstring tcode = hosting ? read_active_tunnel_code() : L"";
+            fill_round({ 264, 382, 996, 558 }, 0x141218, 10.0f);
+            stroke_round({ 264, 382, 996, 558 }, hosting ? 0x34D399 : 0x28202D, 10.0f);
+            if (hosting && !tcode.empty()) {
+                draw_text(L"TUNNEL LIVE — LISTED IN GLOBAL SERVER BROWSER", { 286, 398, 860, 416 }, tf_label, 0x34D399);
+                draw_text(L"Tunnel Address:  " + tcode, { 286, 424, 960, 452 }, tf_h1, 0xFDF2F4);
+                draw_text(L"Anyone can find your server in the Launcher & Website Server Browser or paste this code directly.",
+                          { 286, 462, 972, 488 }, tf_body, 0xB39FA9);
+                draw_text(L"Badge: " + std::wstring(all_ver ? L"VERIFIED" : L"COMMUNITY BUILT") + L"  |  No router port forwarding required.",
+                          { 286, 496, 972, 520 }, tf_muted, 0x8F7C88);
+            } else {
+                draw_text(L"1-CLICK ZERO-PORT-FORWARDING SERVER HOSTING", { 286, 398, 860, 416 }, tf_label, 0xD9A3AE);
+                draw_text(L"1. Pick a Server Name and Max Players above, then add mods in the 'Server Mods' tab if desired.", { 286, 428, 972, 452 }, tf_body, 0xE8D4DB);
+                draw_text(L"2. Click 'Create & Start Server (Tunnel)' — your server automatically connects to our Cloudflare relay.", { 286, 458, 972, 482 }, tf_body, 0xE8D4DB);
+                draw_text(L"3. Servers using only PortWatch VI mods get the green VERIFIED badge; custom mods show COMMUNITY BUILT.", { 286, 488, 972, 512 }, tf_body, 0xE8D4DB);
+            }
         } else {
-            draw_dot(292, 366, 4.5f, 0xF59E0B);
-            draw_text(L"Not connected — click Connect Discord to unlock Online Multiplayer",
-                      { 308, 355, 766, 380 }, tf_body, 0xF5E6EA);
-        }
+            // Server Mods view: Left = Installed Mods, Right = PortWatch VI Verified Catalog
+            std::lock_guard<std::mutex> lk(state_mu);
+            if (server_mods.empty()) {
+                fill_round({ 264, 216, 620, 340 }, 0x141218, 10.0f);
+                stroke_round({ 264, 216, 620, 340 }, 0x28202D, 10.0f);
+                draw_text(L"No server mods installed (Vanilla)", { 282, 236, 600, 262 }, tf_h2, 0xFDF2F4);
+                draw_text(L"Install a PortWatch mod on the right to keep your server VERIFIED, or add a local .dll/.asi (COMMUNITY BUILT).",
+                          { 282, 268, 600, 326 }, tf_body, 0x9C8894);
+            }
 
-        fill_round({ 264, 420, 996, 558 }, 0x141218, 10.0f);
-        stroke_round({ 264, 420, 996, 558 }, 0x28202D, 10.0f);
-        draw_text(L"MULTIPLAYER GUIDE", { 286, 436, 600, 454 }, tf_label, 0xD9A3AE);
-        draw_text(L"1. Run /verify with a gameplay screenshot or video in our Discord to get the Verified Account role.", { 286, 462, 976, 484 }, tf_body, 0xE8D4DB);
-        draw_text(L"2. Click Connect Discord above — your browser opens Discord OAuth2 and unlocks Join Server automatically.", { 286, 488, 976, 510 }, tf_body, 0xE8D4DB);
-        draw_text(L"3. In-game, press F10 to connect/disconnect and F11 to send a live position ping to all players.", { 286, 514, 976, 536 }, tf_body, 0xE8D4DB);
+            // Right card: PortWatch VI Verified Catalog Installer
+            fill_round({ 636, 216, 996, 528 }, 0x141218, 10.0f);
+            stroke_round({ 636, 216, 996, 528 }, 0x34D399, 10.0f);
+            draw_text(L"PORTWATCH VI — VERIFIED MOD CATALOG", { 654, 230, 978, 248 }, tf_label, 0x34D399);
+            draw_text(L"https://portwatch-vi.xyz/mods/", { 654, 250, 978, 268 }, tf_mono, 0x8F7C88);
+            draw_line(654, 276, 978, 276, 0x241E28);
+
+            if (pw_mods.empty()) {
+                draw_text(pw_status_msg.empty() ? L"Click 'Refresh PortWatch' to load verified mods." : pw_status_msg,
+                          { 654, 294, 978, 360 }, tf_body, 0xB39FA9);
+            } else {
+                int idx = std::clamp(selected_pw_mod, 0, (int)pw_mods.size() - 1);
+                const auto& m = pw_mods[idx];
+                wchar_t cnt[48];
+                swprintf_s(cnt, L"Mod %d of %zu  (%s)", idx + 1, pw_mods.size(), m.category.c_str());
+                draw_text(cnt, { 654, 286, 978, 304 }, tf_muted, 0xD9A3AE);
+                draw_text(m.name, { 654, 310, 978, 342 }, tf_h1, 0xFDF2F4);
+                draw_text(L"Repo: github.com/" + m.repo, { 654, 346, 978, 368 }, tf_mono, 0x86EFAC);
+                draw_text(L"Downloads only .dll/.asi from official GitHub release and verifies SHA-256.",
+                          { 654, 376, 978, 424 }, tf_muted, 0xB39FA9);
+            }
+
+            bool all_ver = is_server_mod_set_verified(server_mods);
+            std::wstring footer = !pw_status_msg.empty()
+                ? pw_status_msg
+                : (all_ver
+                    ? L"Trust Status: VERIFIED — all server mods are SHA-256 verified from PortWatch VI."
+                    : L"Trust Status: COMMUNITY BUILT — contains local/unverified mod files.");
+            draw_text(footer, { 264, 542, 996, 566 }, tf_muted, all_ver ? 0x86EFAC : 0xFCD34D);
+        }
     }
 
     void render_settings_tab() {

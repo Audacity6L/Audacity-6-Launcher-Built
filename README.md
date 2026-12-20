@@ -1,26 +1,29 @@
+<img width="1037" height="696" alt="Audacity6 Launcher" src="https://github.com/user-attachments/assets/955c4c76-5ed9-4380-af40-639affd1d234" />
+
 # Audacity6 Launcher
 
-A lightweight, native **C++20 / Direct2D / WinHTTP** Windows launcher for **Audacity6** (~535 KB single executable — zero Electron bloat, zero embedded secrets, 100% open source).
+A lightweight, native **C++20 / Direct2D / WinHTTP** multi-port Windows launcher (~800 KB single executable, zero Electron bloat, zero embedded secrets, 100% open source) supporting **Audacity6**, **LarpCity**, **Larp-AMD**, **VODKA**, **CNF**, **ReVIctory**, **FoxHound**, **Darner**, and **custom ports** — with built-in Save Manager, Session Telemetry, Shader Cache controls, and Multiplayer.
 
 ---
 
 ## Features
 
-- **Automatic Update Node Sync:** Connects to the official Audacity6 Update Node on startup, displays release notes, and downloads/installs updates automatically via **BitTorrent (`aria2c`)** or built-in **HTTPS ZIP** fallback.
-- **Fork & Custom Update Node Support:** Anyone can fork this launcher or point it to a custom `manifest.json` Update Node in the **Install** tab (so the community can always keep developing even if the official node goes offline). Non-official nodes display a top security warning banner.
-- **Discord OAuth2 Verification Gate:** Links your Verified Discord account via browser OAuth2 without storing any bot tokens or client secrets in the launcher binary.
-- **Profiles & Hardware Settings:** Switch between Singleplayer, Multiplayer RP, and Low-VRAM Safe profiles; configure resolution (`1600x900` / `1920x1080` / `2560x1440`), hardware target (`Profile S` / `Profile X`), FSR 3 FrameGen, F3 Performance HUD, Shader Pre-Warming, and Logo Position.
-- **Multi-Language Support (10 Built-In + Any Community Language):** Built-in support for **English, Finnish (`fi`), Arabic (`ar`), German (`de`), Spanish (`es`), French (`fr`), Turkish (`tr`), Polish (`pl`), Russian (`ru`), and Portuguese (`pt`)** — switchable in **Settings**. Anyone can add any other language by copying `locales/template.json` to `locales/<code>.json` next to `AudacityLauncher.exe` (or opening a Pull Request!).
-- **Offline / Unreachable Detection:** Automatically detects when the Update Node or Discord backend is offline and shows an offline status screen with an option to continue offline.
+- **Multi-Port & Compatibility Host Selector:** Switch seamlessly between **Audacity6**, **LarpCity**, **Larp-AMD**, **VODKA**, **CNF (Original)**, **ReVIctory**, **FoxHound**, **Darner**, or any **Custom Port** (`.exe` / `.cmd` / `.bat`) from the **Ports** tab. Includes one-click **Auto-Detect**, automatic `series-s.cmd` / `series-x.cmd` selection, `game-dir.txt` bootstrap, and direct repository links.
+- **Save-File Manager & Inspector:** Browse local saves, inspect file headers (hex & ASCII preview), back up all saves to a timestamped ZIP, or import/export save files safely with automatic pre-import backups.
+- **Post-Session Telemetry Overview:** Automatically parses local run logs after you close the game to compare FPS, 1% lows, hitches, GPU utilization, RAM/VRAM footprint, and crash codes against your previous session.
+- **Profiles & Hardware Settings:** Switch between Singleplayer, Multiplayer RP, and Low-VRAM Safe profiles; configure resolution (`1600x900` / `1920x1080` / `2560x1440` / `3440x1440`), FPS cap, console target (`Profile S` / `Profile X`), FSR 3 FrameGen, F3 Performance HUD, 1-minute gameplay screenshots, Shader Pre-Warming, and Logo Position.
+- **Automatic Update Node Sync & Custom Forks:** Connects to the official Audacity6 Update Node on startup, displays release notes, and downloads/installs updates via **BitTorrent (`aria2c`)** or built-in **HTTPS ZIP** fallback. Point to any custom `manifest.json` in the **Install** tab (non-official nodes display a top security warning banner).
+- **Discord OAuth2 Verification Gate:** Links your Verified Discord account via browser OAuth2 for Online Multiplayer without storing any bot tokens or client secrets in the launcher binary.
+- **Multi-Language Support (10 Built-In + Community Locales):** Built-in support for **English, Finnish (`fi`), Arabic (`ar`), German (`de`), Spanish (`es`), French (`fr`), Turkish (`tr`), Polish (`pl`), Russian (`ru`), and Portuguese (`pt`)**. Add any language by placing `locales/<code>.json` next to `AudacityLauncher.exe`.
 
 ---
 
 ## Quick Start
 
-1. Download **`AudacityLauncher.exe`** from the [**Releases**](../../releases/latest) page.
-2. Place `AudacityLauncher.exe` into your target directory and launch it.
-3. Open the **Install** tab (or click **Install Now**) and click **Install / Sync** to pull the latest Port Build from the Update Node.
-4. *(Optional for Online Multiplayer)* Click **Connect Discord** to link your Verified Account.
+1. Download **`AudacityLauncher.exe`** (or the release `.zip`) from the [**Releases**](../../releases/latest) page.
+2. Place `AudacityLauncher.exe` into your game directory and launch it.
+3. Open the **Ports** tab to pick **Audacity6** or auto-detect/configure **LarpCity**, **Larp-AMD**, **VODKA**, **CNF**, **ReVIctory**, **FoxHound**, **Darner**, or a **Custom Port**.
+4. *(Optional for Audacity6 updates)* Open the **Install** tab and click **Install / Sync** to pull the latest build from the Update Node.
 5. Click **LAUNCH**.
 
 > **Optional BitTorrent Auto-Sync:** Place `aria2c.exe` next to `AudacityLauncher.exe` to download bundles directly via BitTorrent inside the launcher. Without `aria2c.exe`, the launcher automatically uses the built-in HTTPS ZIP downloader when available.
@@ -33,7 +36,7 @@ To host your own community Update Node, serve a JSON file matching `manifest_exa
 
 ```json
 {
-  "version": "1.0.0",
+  "version": "1.0.3",
   "notes": "Release notes shown in the launcher",
   "magnet": "magnet:?xt=urn:btih:...",
   "torrent_url": "https://example.com/bundle.torrent",
@@ -43,6 +46,19 @@ To host your own community Update Node, serve a JSON file matching `manifest_exa
 ```
 
 Enter your URL under **Install → Update Node / Manifest URL**.
+
+---
+
+## Screenshots
+
+<img width="1037" height="687" alt="Screenshot 1" src="https://github.com/user-attachments/assets/ce5fae20-ade1-45a8-a0c2-a7f3b7315352" />
+<img width="1037" height="687" alt="Screenshot 2" src="https://github.com/user-attachments/assets/82f99cb8-844f-4195-8326-6e77f7a43198" />
+<img width="1037" height="687" alt="Screenshot 3" src="https://github.com/user-attachments/assets/a0179aaa-c4dc-4beb-ac5c-65d4912178b4" />
+<img width="1037" height="687" alt="Screenshot 4" src="https://github.com/user-attachments/assets/679b79b0-b973-41d1-aa5e-5f4e001648f2" />
+
+## Other Links
+
+- [Official Discord](https://discord.gg/USJFxrpCM4) — https://discord.gg/USJFxrpCM4
 
 ---
 

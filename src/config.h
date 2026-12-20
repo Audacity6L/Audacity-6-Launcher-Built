@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 
 namespace audacity {
 
-inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.2";
+inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.3";
 inline constexpr const wchar_t* OFFICIAL_MANIFEST_URL = L"https://audacity-bot.auda6.workers.dev/manifest.json";
 
 inline bool is_custom_manifest_url(const std::wstring& url) {

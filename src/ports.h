@@ -1,5 +1,6 @@
 #pragma once
 
+#include "backend.h"
 #include "config.h"
 
 #include <windows.h>
@@ -8,29 +9,42 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace audacity {
 
+enum class PortInstallKind {
+    BuiltIn,
+    GitHubReleaseZip,
+    GitCargoBuild,
+    ManualOnly,
+};
+
 struct PortSpec {
-    std::wstring id;            // "audacity6", "larpcity", "larp-amd", "vodka", "cnf", "revictory", "foxhound", "darner", "custom"
-    std::wstring name;          // Display title
-    std::wstring tag;           // Short badge / GPU hint
-    std::wstring description;   // One-line summary
-    std::wstring repo_url;      // Upstream repository URL (empty for custom)
-    bool built_in = false;      // True for Audacity6
-    bool is_custom = false;     // True for Custom Port
+    std::wstring id;
+    std::wstring name;
+    std::wstring tag;
+    std::wstring description;
+    std::wstring repo_url;       // Web URL for Open Repo
+    std::wstring github_slug;    // "owner/repo" for GitHub Releases API
+    std::wstring git_clone_url;  // HTTPS git clone URL (GitHub or Radicle)
+    std::wstring asset_prefer;   // Preferred substring in Windows release zip name
+    PortInstallKind install_kind = PortInstallKind::ManualOnly;
+    bool built_in = false;
+    bool is_custom = false;
 };
 
 struct PortStatus {
     PortSpec spec;
-    std::wstring configured_path;   // Saved user override path (folder or exe/bat/cmd)
-    std::wstring detected_dir;      // Resolved working directory
-    std::wstring launch_target;     // Resolved .cmd / .bat / .exe to execute
-    std::wstring process_name;      // Executable filename for process tracking
+    std::wstring configured_path;
+    std::wstring detected_dir;
+    std::wstring launch_target;
+    std::wstring process_name;
     bool installed = false;
     bool using_script = false;
+    bool mod_api_synced = false;
 };
 
 inline const std::vector<PortSpec>& builtin_port_catalog() {
@@ -39,108 +53,120 @@ inline const std::vector<PortSpec>& builtin_port_catalog() {
             L"audacity6",
             L"Audacity6",
             L"Built-in + MP",
-            L"Native Audacity6 runtime with Multiplayer, ScriptHookVI, FSR 3, and Telemetry.",
-            L"",
-            true,
-            false
+            L"Native Audacity6 runtime with Multiplayer, ScriptHookVI, Mod API, FSR 3, and Telemetry.",
+            L"", L"", L"", L"",
+            PortInstallKind::BuiltIn, true, false
+        },
+        {
+            L"vodka",
+            L"VODKA",
+            L"Auto-Install",
+            L"High-performance Windows D3D12 Xbox Series compatibility layer by skuza (github.com/skuza-oss/vodka).",
+            L"https://github.com/skuza-oss/vodka",
+            L"skuza-oss/vodka",
+            L"https://github.com/skuza-oss/vodka.git",
+            L"vodka-win64.zip",
+            PortInstallKind::GitHubReleaseZip, false, false
+        },
+        {
+            L"vodka-rdna",
+            L"VODKA RDNA",
+            L"AMD Auto-Install",
+            L"AMD Radeon-tuned VODKA fork (github.com/VGLALALA/vodka-rdna) with prebuilt win64 release.",
+            L"https://github.com/VGLALALA/vodka-rdna",
+            L"VGLALALA/vodka-rdna",
+            L"https://github.com/VGLALALA/vodka-rdna.git",
+            L"vodka-rdna-win64.zip",
+            PortInstallKind::GitHubReleaseZip, false, false
+        },
+        {
+            L"clancy-larp",
+            L"Clancy Larp",
+            L"Auto-Install",
+            L"Clancy D3D12 Xbox Series compatibility layer (github.com/ka1qux/clancy-larp) with prebuilt ZIP.",
+            L"https://github.com/ka1qux/clancy-larp",
+            L"ka1qux/clancy-larp",
+            L"https://github.com/ka1qux/clancy-larp.git",
+            L".zip",
+            PortInstallKind::GitHubReleaseZip, false, false
+        },
+        {
+            L"kelvaroq",
+            L"Kelvaroq",
+            L"Auto-Install",
+            L"Kelvaroq engine & launcher (github.com/fablinoo/kelvaroq) with prebuilt Windows x64 ZIP.",
+            L"https://github.com/fablinoo/kelvaroq",
+            L"fablinoo/kelvaroq",
+            L"https://github.com/fablinoo/kelvaroq.git",
+            L"windows-x64.zip",
+            PortInstallKind::GitHubReleaseZip, false, false
         },
         {
             L"larpcity",
             L"LarpCity",
             L"AMD / NVIDIA",
-            L"Community LarpCity compatibility host (series-s.cmd / series-x.cmd / bin\\larp.exe).",
+            L"Community LarpCity compatibility host (github.com/larpcity/larp).",
             L"https://github.com/larpcity/larp",
-            false,
-            false
+            L"larpcity/larp",
+            L"https://github.com/larpcity/larp.git",
+            L".zip",
+            PortInstallKind::GitHubReleaseZip, false, false
         },
         {
-            L"larp-amd",
-            L"Larp-AMD",
-            L"AMD Tuned",
-            L"AMD-focused Larp fork with RDNA shader and barrier tuning.",
-            L"https://github.com/iceboerg00/larp-amd",
-            false,
-            false
+            L"victory-bogdy",
+            L"VIctory Bogdy",
+            L"Radicle Build",
+            L"VIctory Bogdy Engine V2.7.0 hosted on Radicle (auto-clones & builds via git + cargo).",
+            L"https://radicle.network/nodes/iris.radicle.network/rad%3AzAcnoYcDAjaT2pVwiEwrtdHZ2DRk",
+            L"",
+            L"https://iris.radicle.network/zAcnoYcDAjaT2pVwiEwrtdHZ2DRk.git",
+            L"",
+            PortInstallKind::GitCargoBuild, false, false
         },
         {
-            L"vodka",
-            L"VODKA",
-            L"NVIDIA / RDNA",
-            L"VODKA compatibility layer with custom D3D12 runtime support.",
-            L"https://github.com/skuza-oss/vodka",
-            false,
-            false
-        },
-        {
-            L"cnf",
-            L"CNF (Original)",
-            L"Larp Base",
-            L"Original CNF-Larp compatibility layer.",
-            L"https://git.gtahub.st/recklessfish/CNF-Larp",
-            false,
-            false
-        },
-        {
-            L"revictory",
-            L"ReVIctory",
-            L"VIctory Fork",
-            L"ReVIctory compatibility runner (victory.exe / revictory.exe).",
-            L"https://github.com/ReTerryDavis/ReVIctory",
-            false,
-            false
-        },
-        {
-            L"foxhound",
-            L"FoxHound",
-            L"Standalone",
-            L"FoxHound standalone runner with its own settings window (Foxhound.exe).",
-            L"https://git.gtahub.st/github/readmet3xt-lab--foxhound",
-            false,
-            false
-        },
-        {
-            L"darner",
-            L"Darner",
-            L"NVIDIA Legacy",
-            L"Darner (Nvidia-VIctory) runner with in-game F1 settings menu (darner.exe).",
-            L"https://git.gtahub.st/TrustNo1/Darner",
-            false,
-            false
+            L"revive",
+            L"Revive",
+            L"Source Build",
+            L"Experimental native Xbox Series compatibility runtime (github.com/VictoryX-dev/Revive).",
+            L"https://github.com/VictoryX-dev/Revive",
+            L"VictoryX-dev/Revive",
+            L"https://github.com/VictoryX-dev/Revive.git",
+            L"",
+            PortInstallKind::GitCargoBuild, false, false
         },
         {
             L"custom",
             L"Custom Port",
             L"Any .exe / .cmd",
             L"Pick any custom port folder, executable (.exe), or launch script (.cmd / .bat).",
-            L"",
-            false,
-            true
+            L"", L"", L"", L"",
+            PortInstallKind::ManualOnly, false, true
         }
     };
     return kCatalog;
 }
 
 inline std::wstring get_configured_port_path(const LauncherConfig& cfg, const std::wstring& port_id) {
-    if (port_id == L"larpcity")  return cfg.port_path_larpcity;
-    if (port_id == L"larp-amd")  return cfg.port_path_larp_amd;
-    if (port_id == L"vodka")     return cfg.port_path_vodka;
-    if (port_id == L"cnf")       return cfg.port_path_cnf;
-    if (port_id == L"revictory") return cfg.port_path_revictory;
-    if (port_id == L"foxhound")  return cfg.port_path_foxhound;
-    if (port_id == L"darner")    return cfg.port_path_darner;
-    if (port_id == L"custom")    return cfg.port_path_custom;
+    if (port_id == L"vodka")         return cfg.port_path_vodka;
+    if (port_id == L"vodka-rdna")    return cfg.port_path_vodka_rdna;
+    if (port_id == L"clancy-larp")   return cfg.port_path_clancy_larp;
+    if (port_id == L"kelvaroq")      return cfg.port_path_kelvaroq;
+    if (port_id == L"larpcity")      return cfg.port_path_larpcity;
+    if (port_id == L"victory-bogdy") return cfg.port_path_victory_bogdy;
+    if (port_id == L"revive")        return cfg.port_path_revive;
+    if (port_id == L"custom")        return cfg.port_path_custom;
     return L"";
 }
 
 inline void set_configured_port_path(LauncherConfig& cfg, const std::wstring& port_id, const std::wstring& path) {
-    if (port_id == L"larpcity")       cfg.port_path_larpcity  = path;
-    else if (port_id == L"larp-amd")  cfg.port_path_larp_amd  = path;
-    else if (port_id == L"vodka")     cfg.port_path_vodka     = path;
-    else if (port_id == L"cnf")       cfg.port_path_cnf       = path;
-    else if (port_id == L"revictory") cfg.port_path_revictory = path;
-    else if (port_id == L"foxhound")  cfg.port_path_foxhound  = path;
-    else if (port_id == L"darner")    cfg.port_path_darner    = path;
-    else if (port_id == L"custom")    cfg.port_path_custom    = path;
+    if (port_id == L"vodka")              cfg.port_path_vodka         = path;
+    else if (port_id == L"vodka-rdna")    cfg.port_path_vodka_rdna    = path;
+    else if (port_id == L"clancy-larp")   cfg.port_path_clancy_larp   = path;
+    else if (port_id == L"kelvaroq")      cfg.port_path_kelvaroq      = path;
+    else if (port_id == L"larpcity")      cfg.port_path_larpcity      = path;
+    else if (port_id == L"victory-bogdy") cfg.port_path_victory_bogdy = path;
+    else if (port_id == L"revive")        cfg.port_path_revive        = path;
+    else if (port_id == L"custom")        cfg.port_path_custom        = path;
 }
 
 inline bool is_launchable_file_ext(const fs::path& p) {
@@ -183,14 +209,12 @@ inline bool probe_port_in_dir(
     std::error_code ec;
     if (dir.empty() || !fs::exists(dir, ec)) return false;
 
-    // If the user pointed directly to a .exe / .bat / .cmd file, accept it immediately.
     if (fs::is_regular_file(dir, ec) && is_launchable_file_ext(dir)) {
         out_target = dir;
         out_is_script = is_script_ext(dir);
         out_proc = out_is_script ? L"" : dir.filename().wstring();
         return true;
     }
-
     if (!fs::is_directory(dir, ec)) return false;
 
     const wchar_t* preferred_cmd = (console_target == L"series-x") ? L"series-x.cmd" : L"series-s.cmd";
@@ -207,61 +231,53 @@ inline bool probe_port_in_dir(
         return false;
     };
 
-    if (port_id == L"larpcity" || port_id == L"larp-amd") {
-        if (try_rel(preferred_cmd, L"larp.exe")) return true;
-        if (try_rel(fallback_cmd, L"larp.exe")) return true;
-        if (try_rel(L"bin\\larp.exe", L"larp.exe")) return true;
-        if (try_rel(L"target\\release\\larp.exe", L"larp.exe")) return true;
-        if (try_rel(L"larp.exe", L"larp.exe")) return true;
-        return false;
-    }
-    if (port_id == L"vodka") {
+    if (port_id == L"vodka" || port_id == L"vodka-rdna") {
         if (try_rel(preferred_cmd, L"vodka.exe")) return true;
         if (try_rel(fallback_cmd, L"vodka.exe")) return true;
         if (try_rel(L"bin\\vodka.exe", L"vodka.exe")) return true;
         if (try_rel(L"vodka.exe", L"vodka.exe")) return true;
+        if (try_rel(L"vodka-launcher.exe", L"vodka-launcher.exe")) return true;
+        if (try_rel(L"target\\release\\vodka.exe", L"vodka.exe")) return true;
+    } else if (port_id == L"clancy-larp" || port_id == L"larpcity") {
+        if (try_rel(preferred_cmd, L"larp.exe")) return true;
+        if (try_rel(fallback_cmd, L"larp.exe")) return true;
+        if (try_rel(L"bin\\clancy.exe", L"clancy.exe")) return true;
+        if (try_rel(L"clancy.exe", L"clancy.exe")) return true;
         if (try_rel(L"bin\\larp.exe", L"larp.exe")) return true;
-        return false;
-    }
-    if (port_id == L"cnf") {
-        if (try_rel(preferred_cmd, L"cnf.exe")) return true;
-        if (try_rel(fallback_cmd, L"cnf.exe")) return true;
-        if (try_rel(L"bin\\cnf.exe", L"cnf.exe")) return true;
-        if (try_rel(L"bin\\larp.exe", L"larp.exe")) return true;
-        if (try_rel(L"cnf.exe", L"cnf.exe")) return true;
         if (try_rel(L"larp.exe", L"larp.exe")) return true;
-        return false;
-    }
-    if (port_id == L"revictory") {
+        if (try_rel(L"target\\release\\larp.exe", L"larp.exe")) return true;
+    } else if (port_id == L"kelvaroq") {
+        if (try_rel(L"Kelvaroq.exe", L"Kelvaroq.exe")) return true;
+        if (try_rel(L"kelvaroq.exe", L"kelvaroq.exe")) return true;
+        if (try_rel(L"bin\\kelvaroq.exe", L"kelvaroq.exe")) return true;
+        if (try_rel(preferred_cmd, L"kelvaroq.exe")) return true;
+        if (try_rel(fallback_cmd, L"kelvaroq.exe")) return true;
+    } else if (port_id == L"victory-bogdy" || port_id == L"revive") {
+        if (try_rel(L"target\\release\\revive.exe", L"revive.exe")) return true;
         if (try_rel(L"target\\release\\victory.exe", L"victory.exe")) return true;
-        if (try_rel(L"revictory.exe", L"revictory.exe")) return true;
+        if (try_rel(L"revive.exe", L"revive.exe")) return true;
         if (try_rel(L"victory.exe", L"victory.exe")) return true;
-        if (try_rel(L"victory_new.exe", L"victory_new.exe")) return true;
-        return false;
-    }
-    if (port_id == L"foxhound") {
-        if (try_rel(L"Foxhound.exe", L"Foxhound.exe")) return true;
-        if (try_rel(L"foxhound.exe", L"foxhound.exe")) return true;
-        return false;
-    }
-    if (port_id == L"darner") {
-        if (try_rel(L"darner.exe", L"darner.exe")) return true;
-        if (try_rel(L"Darner.exe", L"Darner.exe")) return true;
-        return false;
-    }
-    if (port_id == L"custom") {
         if (try_rel(preferred_cmd, L"")) return true;
-        if (try_rel(fallback_cmd, L"")) return true;
-        if (try_rel(L"launch.bat", L"")) return true;
-        if (try_rel(L"launch.cmd", L"")) return true;
-        if (try_rel(L"bin\\larp.exe", L"larp.exe")) return true;
-        if (try_rel(L"target\\release\\victory.exe", L"victory.exe")) return true;
-        for (const auto& ent : fs::directory_iterator(dir, ec)) {
+    }
+
+    // Generic fallback for any installed port folder (finds .cmd/.bat/.exe in root, bin/, or target/release/)
+    for (const wchar_t* sub : { L"", L"bin", L"target\\release" }) {
+        fs::path sdir = sub[0] ? (dir / sub) : dir;
+        if (!fs::exists(sdir, ec) || !fs::is_directory(sdir, ec)) continue;
+        for (const auto& ent : fs::directory_iterator(sdir, ec)) {
             if (!ent.is_regular_file(ec)) continue;
+            std::wstring fn = ent.path().filename().wstring();
+            std::wstring low = fn;
+            for (auto& ch : low) ch = (wchar_t)towlower(ch);
+            if (low.find(L"unins") != std::wstring::npos || low.find(L"setup") != std::wstring::npos ||
+                low.find(L"defender") != std::wstring::npos || low.find(L"update-from") != std::wstring::npos ||
+                low.find(L"configure") != std::wstring::npos) {
+                continue;
+            }
             if (is_launchable_file_ext(ent.path())) {
                 out_target = ent.path();
                 out_is_script = is_script_ext(ent.path());
-                out_proc = out_is_script ? L"" : ent.path().filename().wstring();
+                out_proc = out_is_script ? L"" : fn;
                 return true;
             }
         }
@@ -270,6 +286,11 @@ inline bool probe_port_in_dir(
 }
 
 inline std::vector<fs::path> candidate_port_dirs(const fs::path& game_dir, const std::wstring& port_id) {
+    std::vector<fs::path> out;
+    if (!game_dir.empty()) {
+        // 1) Managed auto-install folder first: <game_dir>\ports\<port_id>
+        out.push_back(game_dir / L"ports" / port_id);
+    }
     std::vector<fs::path> bases;
     if (!game_dir.empty()) {
         bases.push_back(game_dir);
@@ -279,30 +300,129 @@ inline std::vector<fs::path> candidate_port_dirs(const fs::path& game_dir, const
     if (!ed.empty() && ed != game_dir) bases.push_back(ed);
 
     std::vector<const wchar_t*> names;
-    if (port_id == L"larpcity")      names = { L"Larp", L"larp", L"LarpCity", L"larpcity", L"Larp-City" };
-    else if (port_id == L"larp-amd") names = { L"larp_amd", L"larp-amd", L"Larp-AMD", L"LarpAMD" };
-    else if (port_id == L"vodka")    names = { L"vodka", L"Vodka", L"VODKA" };
-    else if (port_id == L"cnf")      names = { L"cnf", L"CNF", L"CNF-Larp", L"cnf-larp" };
-    else if (port_id == L"revictory")names = { L"ReVIctory", L"revictory", L"VIctory", L"victory" };
-    else if (port_id == L"foxhound") names = { L"FoxHound", L"foxhound", L"Foxhound" };
-    else if (port_id == L"darner")   names = { L"Darner", L"darner" };
+    if (port_id == L"vodka")              names = { L"vodka", L"Vodka", L"VODKA" };
+    else if (port_id == L"vodka-rdna")    names = { L"vodka-rdna", L"vodka_rdna", L"VODKA-RDNA" };
+    else if (port_id == L"clancy-larp")   names = { L"clancy-larp", L"Clancy", L"clancy" };
+    else if (port_id == L"kelvaroq")      names = { L"kelvaroq", L"Kelvaroq" };
+    else if (port_id == L"larpcity")      names = { L"Larp", L"larp", L"LarpCity", L"larpcity" };
+    else if (port_id == L"victory-bogdy") names = { L"victory-bogdy", L"victory-bogdy-engine", L"VIctory-Bogdy" };
+    else if (port_id == L"revive")        names = { L"Revive", L"revive" };
 
-    std::vector<fs::path> out;
     for (const auto& b : bases) {
         for (const wchar_t* n : names) {
             out.push_back(b / n);
         }
     }
-    // ReVIctory / VIctory binaries sometimes sit directly inside game_dir
-    if (port_id == L"revictory" && !game_dir.empty()) {
-        out.push_back(game_dir);
-    }
     return out;
+}
+
+// Syncs Audacity6 Mod API (AudacityHook.dll, a6modloader.dll, multiplayer.asi, mods/a6/, dictionaries)
+// into any external port directory so all Audacity6 & ScriptHookVI/ViceHook mods work seamlessly across ports!
+inline bool sync_mod_api_to_port(
+    const fs::path& game_dir,
+    const fs::path& port_dir,
+    const std::function<void(const std::wstring&)>& log_cb,
+    std::wstring& msg
+) {
+    if (game_dir.empty() || port_dir.empty()) {
+        msg = L"Game directory or port directory not set.";
+        return false;
+    }
+    std::error_code ec;
+    fs::path src_mods = game_dir / L"mods";
+    if (!fs::exists(src_mods, ec)) {
+        msg = L"Source mods\\ folder not found in game directory.";
+        return false;
+    }
+    // Avoid copying onto ourselves
+    if (fs::equivalent(game_dir, port_dir, ec)) {
+        msg = L"Audacity6 Mod API is already native in this folder.";
+        return true;
+    }
+
+    fs::path dst_mods = port_dir / L"mods";
+    fs::create_directories(dst_mods, ec);
+
+    int copied = 0;
+    const wchar_t* core_files[] = {
+        L"AudacityHook.dll",
+        L"a6modloader.dll",
+        L"multiplayer.asi",
+        L"multiplayer.toml",
+        L"hash_dictionary.tsv",
+        L"native_dictionary.tsv"
+    };
+    for (const wchar_t* fn : core_files) {
+        fs::path s = src_mods / fn;
+        if (fs::exists(s, ec) && fs::is_regular_file(s, ec)) {
+            fs::copy_file(s, dst_mods / fn, fs::copy_options::overwrite_existing, ec);
+            if (!ec) ++copied;
+            ec.clear();
+        }
+    }
+
+    // Place AudacityHook.dll next to the host executable (port_dir/ and port_dir/bin/) for DLL import resolution
+    fs::path hook_src = src_mods / L"AudacityHook.dll";
+    if (fs::exists(hook_src, ec)) {
+        fs::copy_file(hook_src, port_dir / L"AudacityHook.dll", fs::copy_options::overwrite_existing, ec);
+        ec.clear();
+        if (fs::exists(port_dir / L"bin", ec) && fs::is_directory(port_dir / L"bin", ec)) {
+            fs::copy_file(hook_src, port_dir / L"bin" / L"AudacityHook.dll", fs::copy_options::overwrite_existing, ec);
+            ec.clear();
+        }
+        // Provide ViceHook.dll compatibility bridge if port doesn't already ship its own ViceHook.dll
+        fs::path vh_dst = dst_mods / L"ViceHook.dll";
+        if (!fs::exists(vh_dst, ec)) {
+            fs::copy_file(hook_src, vh_dst, fs::copy_options::none, ec);
+            ec.clear();
+        }
+    }
+
+    // Sync managed a6modloader packages (mods/a6/ and mods/a6config/)
+    for (const wchar_t* sub : { L"a6", L"a6config" }) {
+        fs::path sdir = src_mods / sub;
+        if (!fs::exists(sdir, ec) || !fs::is_directory(sdir, ec)) continue;
+        fs::path ddir = dst_mods / sub;
+        fs::create_directories(ddir, ec);
+        for (const auto& ent : fs::recursive_directory_iterator(sdir, ec)) {
+            if (ec) break;
+            fs::path rel = fs::relative(ent.path(), sdir, ec);
+            fs::path dst = ddir / rel;
+            if (ent.is_directory(ec)) {
+                fs::create_directories(dst, ec);
+            } else if (ent.is_regular_file(ec)) {
+                fs::create_directories(dst.parent_path(), ec);
+                fs::copy_file(ent.path(), dst, fs::copy_options::overwrite_existing, ec);
+                if (!ec) ++copied;
+                ec.clear();
+            }
+        }
+    }
+
+    // Sync any server_mods/ into the port's mods/ folder as well
+    fs::path srv_mods = game_dir / L"server_mods";
+    if (fs::exists(srv_mods, ec) && fs::is_directory(srv_mods, ec)) {
+        for (const auto& ent : fs::directory_iterator(srv_mods, ec)) {
+            if (!ent.is_regular_file(ec)) continue;
+            std::wstring ext = ent.path().extension().wstring();
+            for (auto& ch : ext) ch = (wchar_t)towlower(ch);
+            if (ext == L".dll" || ext == L".asi") {
+                fs::copy_file(ent.path(), dst_mods / ent.path().filename(), fs::copy_options::overwrite_existing, ec);
+                if (!ec) ++copied;
+                ec.clear();
+            }
+        }
+    }
+
+    msg = L"Synced Audacity6 Mod API (" + std::to_wstring(copied) + L" files) into " + port_dir.filename().wstring() + L"\\mods\\.";
+    if (log_cb) log_cb(msg);
+    return copied > 0;
 }
 
 inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, const VerifyResult& audacity_verify) {
     std::vector<PortStatus> out;
     fs::path gdir = cfg.game_dir;
+    std::error_code ec;
 
     for (const auto& spec : builtin_port_catalog()) {
         PortStatus st;
@@ -311,7 +431,6 @@ inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, c
 
         if (spec.built_in) {
             st.detected_dir = cfg.game_dir;
-            std::error_code ec;
             fs::path bat = gdir / L"console_audacity6.bat";
             fs::path exe = gdir / L"audacity6.exe";
             if (!gdir.empty() && fs::exists(bat, ec)) {
@@ -323,6 +442,7 @@ inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, c
             }
             st.process_name = L"audacity6.exe";
             st.installed = audacity_verify.ready_to_play;
+            st.mod_api_synced = !gdir.empty() && fs::exists(gdir / L"mods" / L"AudacityHook.dll", ec);
             out.push_back(std::move(st));
             continue;
         }
@@ -331,19 +451,17 @@ inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, c
         std::wstring proc;
         bool is_scr = false;
 
-        // 1) Try explicit user-configured path first
         if (!st.configured_path.empty()) {
             fs::path cp(st.configured_path);
             if (probe_port_in_dir(cp, spec.id, cfg.console_target, target, proc, is_scr)) {
                 st.installed = true;
                 st.launch_target = target.wstring();
-                st.detected_dir = fs::is_regular_file(cp) ? cp.parent_path().wstring() : cp.wstring();
+                st.detected_dir = fs::is_regular_file(cp, ec) ? cp.parent_path().wstring() : cp.wstring();
                 st.process_name = proc;
                 st.using_script = is_scr;
             }
         }
 
-        // 2) Auto-detect in game_dir / sibling folders if not explicitly configured
         if (!st.installed && !spec.is_custom) {
             for (const auto& cand : candidate_port_dirs(gdir, spec.id)) {
                 if (probe_port_in_dir(cand, spec.id, cfg.console_target, target, proc, is_scr)) {
@@ -355,6 +473,10 @@ inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, c
                     break;
                 }
             }
+        }
+
+        if (st.installed && !st.detected_dir.empty()) {
+            st.mod_api_synced = fs::exists(fs::path(st.detected_dir) / L"mods" / L"AudacityHook.dll", ec);
         }
 
         out.push_back(std::move(st));
@@ -369,10 +491,184 @@ inline const PortStatus* find_port_status(const std::vector<PortStatus>& ports, 
     return ports.empty() ? nullptr : &ports[0];
 }
 
-// Launches any non-Audacity6 port cleanly with working directory and optional game-dir.txt bootstrap.
+// Finds an executable on PATH or common developer paths (e.g. ~/.cargo/bin/cargo.exe).
+inline fs::path find_tool_exe(const wchar_t* exe_name) {
+    wchar_t buf[MAX_PATH] = {};
+    if (SearchPathW(nullptr, exe_name, nullptr, MAX_PATH, buf, nullptr) > 0) {
+        return fs::path(buf);
+    }
+    wchar_t profile[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH) > 0) {
+        fs::path cargo_bin = fs::path(profile) / L".cargo" / L"bin" / exe_name;
+        std::error_code ec;
+        if (fs::exists(cargo_bin, ec)) return cargo_bin;
+    }
+    return {};
+}
+
+// Automatically downloads & installs a port (GitHub Release ZIP or git clone + cargo build --release)
+// into <game_dir>\ports\<port_id>\, writes game-dir.txt, and syncs Audacity6 Mod API!
+inline bool auto_install_port(
+    const PortSpec& spec,
+    const fs::path& game_dir,
+    const std::function<void(const std::wstring&)>& log_cb,
+    const std::function<void(float)>& on_progress,
+    fs::path& out_install_dir,
+    std::wstring& err_msg
+) {
+    if (game_dir.empty()) {
+        err_msg = L"Select your Game Directory in the Install tab first.";
+        return false;
+    }
+    std::error_code ec;
+    fs::path dest_dir = game_dir / L"ports" / spec.id;
+    fs::create_directories(dest_dir, ec);
+    out_install_dir = dest_dir;
+
+    auto write_game_dir_txt = [&]() {
+        std::ofstream out(dest_dir / L"game-dir.txt", std::ios::binary | std::ios::trunc);
+        if (out) out << wide_to_utf8(game_dir.wstring()) << "\n";
+    };
+
+    if (spec.install_kind == PortInstallKind::GitHubReleaseZip && !spec.github_slug.empty()) {
+        if (log_cb) log_cb(L"Fetching latest release for " + spec.name + L" (" + spec.github_slug + L")...");
+        if (on_progress) on_progress(0.10f);
+        std::string body, err;
+        std::wstring api_url = L"https://api.github.com/repos/" + spec.github_slug + L"/releases/latest";
+        if (http_get_string(api_url, body, err)) {
+            std::string preferred_u8 = wide_to_utf8(spec.asset_prefer);
+            for (char& c : preferred_u8) c = (char)tolower((unsigned char)c);
+
+            std::string best_url;
+            std::string fallback_url;
+            size_t search = 0;
+            while ((search = body.find("\"browser_download_url\"", search)) != std::string::npos) {
+                size_t q1 = body.find('"', search + 22);
+                if (q1 == std::string::npos) break;
+                size_t q2 = body.find('"', q1 + 1);
+                if (q2 == std::string::npos) break;
+                std::string u = body.substr(q1 + 1, q2 - q1 - 1);
+                search = q2 + 1;
+                if (u.rfind("https://github.com/", 0) != 0) continue;
+                std::string low = u;
+                for (char& c : low) c = (char)tolower((unsigned char)c);
+                if (!low.ends_with(".zip")) continue;
+                if (low.find("linux") != std::string::npos || low.find("macos") != std::string::npos ||
+                    low.find("darwin") != std::string::npos || low.find("source") != std::string::npos) {
+                    continue;
+                }
+                if (!preferred_u8.empty() && low.find(preferred_u8) != std::string::npos) {
+                    best_url = u;
+                    break;
+                }
+                if (fallback_url.empty()) fallback_url = u;
+            }
+            if (best_url.empty()) best_url = fallback_url;
+
+            if (!best_url.empty()) {
+                fs::path zip_path = dest_dir / L"_port_release.zip";
+                if (log_cb) log_cb(L"Downloading " + spec.name + L" release ZIP...");
+                if (!http_download_file(utf8_to_wide(best_url), zip_path, [&](float p) {
+                    if (on_progress) on_progress(0.15f + p * 0.65f);
+                }, err)) {
+                    err_msg = L"Download failed: " + utf8_to_wide(err);
+                    return false;
+                }
+
+                if (log_cb) log_cb(L"Extracting " + spec.name + L"...");
+                if (on_progress) on_progress(0.84f);
+                fs::path stage = dest_dir / L"_extract";
+                fs::remove_all(stage, ec);
+                fs::create_directories(stage, ec);
+                DWORD code = 0;
+                std::wstring cmd = L"tar.exe -xf \"" + zip_path.wstring() + L"\" -C \"" + stage.wstring() + L"\"";
+                if (!run_hidden_command(cmd, stage, code)) {
+                    fs::remove_all(stage, ec);
+                    fs::remove(zip_path, ec);
+                    err_msg = L"Extraction failed (tar exit " + std::to_wstring(code) + L").";
+                    return false;
+                }
+                fs::remove(zip_path, ec);
+
+                // If archive extracted into a single top-level directory, flatten it into dest_dir
+                fs::path src_root = stage;
+                int top_dirs = 0, top_files = 0;
+                fs::path only_dir;
+                for (const auto& ent : fs::directory_iterator(stage, ec)) {
+                    if (ent.is_directory(ec)) { ++top_dirs; only_dir = ent.path(); }
+                    else ++top_files;
+                }
+                if (top_dirs == 1 && top_files == 0) src_root = only_dir;
+
+                for (const auto& ent : fs::recursive_directory_iterator(src_root, ec)) {
+                    if (ec) break;
+                    fs::path rel = fs::relative(ent.path(), src_root, ec);
+                    fs::path dst = dest_dir / rel;
+                    if (ent.is_directory(ec)) {
+                        fs::create_directories(dst, ec);
+                    } else if (ent.is_regular_file(ec)) {
+                        fs::create_directories(dst.parent_path(), ec);
+                        fs::copy_file(ent.path(), dst, fs::copy_options::overwrite_existing, ec);
+                        ec.clear();
+                    }
+                }
+                fs::remove_all(stage, ec);
+                write_game_dir_txt();
+                std::wstring smsg;
+                sync_mod_api_to_port(game_dir, dest_dir, log_cb, smsg);
+                if (on_progress) on_progress(1.0f);
+                if (log_cb) log_cb(spec.name + L" installed & Mod API synced! Ready to launch.");
+                return true;
+            }
+        }
+        // Fall through to git clone + cargo build if no prebuilt Windows ZIP was found
+    }
+
+    if (!spec.git_clone_url.empty()) {
+        fs::path git_exe = find_tool_exe(L"git.exe");
+        fs::path cargo_exe = find_tool_exe(L"cargo.exe");
+        if (git_exe.empty() || cargo_exe.empty()) {
+            err_msg = L"Source build for " + spec.name + L" requires git.exe and Rust cargo.exe installed.";
+            return false;
+        }
+        DWORD code = 0;
+        if (on_progress) on_progress(0.20f);
+        if (fs::exists(dest_dir / L".git", ec)) {
+            if (log_cb) log_cb(L"Updating " + spec.name + L" repository via git pull...");
+            std::wstring cmd = L"\"" + git_exe.wstring() + L"\" -C \"" + dest_dir.wstring() + L"\" pull --ff-only";
+            run_hidden_command(cmd, dest_dir, code);
+        } else {
+            fs::remove_all(dest_dir, ec);
+            if (log_cb) log_cb(L"Cloning " + spec.name + L" (" + spec.git_clone_url + L")...");
+            std::wstring cmd = L"\"" + git_exe.wstring() + L"\" clone --depth 1 \"" + spec.git_clone_url + L"\" \"" + dest_dir.wstring() + L"\"";
+            if (!run_hidden_command(cmd, game_dir, code)) {
+                err_msg = L"git clone failed (exit " + std::to_wstring(code) + L").";
+                return false;
+            }
+        }
+        if (on_progress) on_progress(0.55f);
+        if (log_cb) log_cb(L"Compiling " + spec.name + L" with cargo build --release (may take a few minutes)...");
+        std::wstring bcmd = L"\"" + cargo_exe.wstring() + L"\" build --release";
+        if (!run_hidden_command(bcmd, dest_dir, code)) {
+            err_msg = L"cargo build --release failed for " + spec.name + L" (exit " + std::to_wstring(code) + L").";
+            return false;
+        }
+        write_game_dir_txt();
+        std::wstring smsg;
+        sync_mod_api_to_port(game_dir, dest_dir, log_cb, smsg);
+        if (on_progress) on_progress(1.0f);
+        if (log_cb) log_cb(spec.name + L" built & Mod API synced! Ready to launch.");
+        return true;
+    }
+
+    err_msg = L"Automatic install is not available for " + spec.name + L". Use Set Folder or Pick .exe/.cmd.";
+    return false;
+}
+
+// Launches any non-Audacity6 port cleanly, syncing Audacity6 Mod API and bootstrapping game-dir.txt.
 inline bool launch_external_port(const PortStatus& port, const LauncherConfig& cfg, std::wstring& msg) {
     if (!port.installed || port.launch_target.empty()) {
-        msg = port.spec.name + L" is not installed or path is not set. Open the Ports tab to configure it.";
+        msg = port.spec.name + L" is not installed yet. Click 'Auto-Install Port' in the Ports tab!";
         return false;
     }
 
@@ -380,18 +676,23 @@ inline bool launch_external_port(const PortStatus& port, const LauncherConfig& c
     fs::path cwd = port.detected_dir.empty() ? target.parent_path() : fs::path(port.detected_dir);
     std::error_code ec;
 
-    // For Larp-family runners, create game-dir.txt if absent so series-s.cmd / series-x.cmd finds the game immediately.
-    if ((port.spec.id == L"larpcity" || port.spec.id == L"larp-amd" ||
-         port.spec.id == L"vodka" || port.spec.id == L"cnf") && !cfg.game_dir.empty()) {
+    if (!cfg.game_dir.empty()) {
         fs::path gd_txt = cwd / L"game-dir.txt";
         if (!fs::exists(gd_txt, ec)) {
             std::ofstream out(gd_txt, std::ios::binary | std::ios::trunc);
             if (out) out << wide_to_utf8(cfg.game_dir) << "\n";
         }
+        if (cfg.sync_mod_api_on_launch) {
+            std::wstring smsg;
+            sync_mod_api_to_port(cfg.game_dir, cwd, nullptr, smsg);
+        }
+        SetEnvironmentVariableW(L"AUDACITY_GAME_DIR", cfg.game_dir.c_str());
+        SetEnvironmentVariableW(L"AUDACITY_MODS_DIR", (cwd / L"mods").c_str());
+        SetEnvironmentVariableW(L"AUDACITY_HOOK_BRIDGE", L"1");
     }
 
     std::wstring args;
-    if (!port.using_script && port.spec.id != L"foxhound" && port.spec.id != L"custom") {
+    if (!port.using_script && port.spec.id != L"kelvaroq" && port.spec.id != L"custom") {
         fs::path game_bin = find_game_target_binary(cfg.game_dir);
         if (!game_bin.empty()) {
             args = L"\"" + game_bin.wstring() + L"\"";
@@ -407,7 +708,7 @@ inline bool launch_external_port(const PortStatus& port, const LauncherConfig& c
         SW_SHOWNORMAL
     );
     if ((INT_PTR)r > 32) {
-        msg = L"Launched " + port.spec.name + L" (" + target.filename().wstring() + L")!";
+        msg = L"Launched " + port.spec.name + L" (" + target.filename().wstring() + L") with Mod API bridge!";
         return true;
     }
     msg = L"Failed to launch " + port.spec.name + L" at " + port.launch_target;

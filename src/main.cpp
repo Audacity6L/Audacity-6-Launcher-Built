@@ -109,6 +109,8 @@ enum class BtnId {
     PortCard7,
     PortCard8,
     PortAutoDetect,
+    PortAutoInstall,
+    PortSyncModApi,
     PortBrowseFolder,
     PortBrowseFile,
     PortOpenRepo,
@@ -728,17 +730,22 @@ public:
             buttons.push_back({ BtnId::LinkPorts,    { 936, 444, 994, 464 }, L"Switch >",    L"", BtnStyle::TextLink, true, false });
         } else if (active_tab == Tab::Ports) {
             const PortStatus* sel = active_port_status();
-            bool can_cfg = sel && !sel->spec.built_in;
+            bool can_cfg = sel && !sel->spec.built_in && !busy.load();
+            bool can_auto_install = sel && !sel->spec.built_in && !sel->spec.is_custom && !busy.load();
+            bool can_sync_api = sel && sel->installed && !sel->spec.built_in && !busy.load();
             bool has_repo = sel && !sel->spec.repo_url.empty();
             bool has_dir = sel && !sel->detected_dir.empty();
-            bool has_custom_path = sel && !sel->configured_path.empty();
 
-            buttons.push_back({ BtnId::PortAutoDetect,   { 264, 122, 394, 156 }, L"Auto-Detect",    L"", BtnStyle::SecondaryDark, true, false });
-            buttons.push_back({ BtnId::PortBrowseFolder, { 404, 122, 534, 156 }, L"Set Folder...",  L"", BtnStyle::PrimaryAccent, can_cfg, false });
-            buttons.push_back({ BtnId::PortBrowseFile,   { 544, 122, 684, 156 }, L"Pick .exe/.cmd", L"", BtnStyle::SecondaryDark, can_cfg, false });
-            buttons.push_back({ BtnId::PortOpenRepo,     { 694, 122, 792, 156 }, L"Open Repo",      L"", BtnStyle::SecondaryDark, has_repo, false });
-            buttons.push_back({ BtnId::PortOpenFolder,   { 802, 122, 900, 156 }, L"Open Dir",       L"", BtnStyle::SecondaryDark, has_dir, false });
-            buttons.push_back({ BtnId::PortClearPath,    { 910, 122, 996, 156 }, L"Clear",          L"", BtnStyle::DangerSubtle,  has_custom_path, false });
+            std::wstring inst_lbl = busy.load()
+                ? L"Installing..."
+                : ((sel && sel->installed) ? L"Update Port" : L"Auto-Install Port");
+            buttons.push_back({ BtnId::PortAutoInstall,  { 264, 122, 418, 156 }, inst_lbl,          L"", BtnStyle::PrimaryAccent, can_auto_install, false });
+            buttons.push_back({ BtnId::PortSyncModApi,   { 426, 122, 558, 156 }, L"Sync Mod API",   L"", BtnStyle::SecondaryDark, can_sync_api, sel && sel->mod_api_synced });
+            buttons.push_back({ BtnId::PortAutoDetect,   { 566, 122, 666, 156 }, L"Detect",         L"", BtnStyle::SecondaryDark, !busy.load(), false });
+            buttons.push_back({ BtnId::PortBrowseFolder, { 674, 122, 764, 156 }, L"Folder...",      L"", BtnStyle::SecondaryDark, can_cfg, false });
+            buttons.push_back({ BtnId::PortBrowseFile,   { 772, 122, 850, 156 }, L".exe",           L"", BtnStyle::SecondaryDark, can_cfg, false });
+            buttons.push_back({ BtnId::PortOpenRepo,     { 858, 122, 924, 156 }, L"Repo",           L"", BtnStyle::SecondaryDark, has_repo, false });
+            buttons.push_back({ BtnId::PortOpenFolder,   { 932, 122, 996, 156 }, L"Dir",            L"", BtnStyle::SecondaryDark, has_dir, false });
 
             static const BtnId kPortBtns[9] = {
                 BtnId::PortCard0, BtnId::PortCard1, BtnId::PortCard2,
@@ -928,6 +935,43 @@ public:
         }
         rebuild_buttons();
         InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    void start_port_install_worker() {
+        const PortStatus* sel = active_port_status();
+        if (!sel || sel->spec.built_in || sel->spec.is_custom) return;
+        if (busy.exchange(true)) return;
+        PortSpec spec = sel->spec;
+        fs::path gdir = cfg.game_dir;
+        progress.store(0.05f);
+        rebuild_buttons();
+        InvalidateRect(hwnd, nullptr, FALSE);
+
+        std::thread([this, spec, gdir]() {
+            fs::path installed_dir;
+            std::wstring err;
+            bool ok = auto_install_port(
+                spec,
+                gdir,
+                [this](const std::wstring& l) { add_log(l); },
+                [this](float p) {
+                    progress.store(p);
+                    if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 0, 0);
+                },
+                installed_dir,
+                err
+            );
+            if (ok) {
+                std::lock_guard<std::mutex> lk(state_mu);
+                set_configured_port_path(cfg, spec.id, installed_dir.wstring());
+                save_launcher_config(cfg);
+            } else {
+                add_log(L"[PORT INSTALL] " + err);
+            }
+            busy.store(false);
+            progress.store(0.0f);
+            if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 1, 0);
+        }).detach();
     }
 
     void pick_port_folder() {
@@ -1414,6 +1458,18 @@ public:
                 add_log(L"Port scan complete: " + std::to_wstring(found) + L" / " + std::to_wstring(available_ports.size()) + L" ports ready.");
                 rebuild_buttons();
                 InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+            case BtnId::PortAutoInstall:
+                start_port_install_worker();
+                break;
+            case BtnId::PortSyncModApi: {
+                const PortStatus* sel = active_port_status();
+                if (sel && sel->installed && !sel->detected_dir.empty()) {
+                    std::wstring smsg;
+                    sync_mod_api_to_port(cfg.game_dir, fs::path(sel->detected_dir), [this](const std::wstring& l) { add_log(l); }, smsg);
+                    refresh_verification();
+                }
                 break;
             }
             case BtnId::PortBrowseFolder: pick_port_folder(); break;
@@ -1971,16 +2027,25 @@ public:
 
             std::wstring path_line;
             if (sel->installed && !sel->launch_target.empty()) {
-                path_line = L"Target: " + sel->launch_target;
-                if (path_line.size() > 96) path_line = L"Target: ..." + path_line.substr(path_line.size() - 86);
+                std::wstring api_tag = sel->mod_api_synced ? L"  [Mod API: Synced]" : L"  [Mod API: Auto-sync on launch]";
+                path_line = L"Target: " + sel->launch_target + api_tag;
+                if (path_line.size() > 102) path_line = L"Target: ..." + path_line.substr(path_line.size() - 92);
             } else if (!sel->configured_path.empty()) {
                 path_line = L"Configured path invalid: " + sel->configured_path;
             } else if (sel->spec.built_in) {
                 path_line = L"Open the Install tab to verify or download Audacity6 files.";
+            } else if (!sel->spec.is_custom) {
+                path_line = L"Click 'Auto-Install Port' above to automatically download/build & sync Mod API!";
             } else {
-                path_line = L"Not detected. Click 'Set Folder...' or 'Pick .exe/.cmd' above, or 'Open Repo' to download.";
+                path_line = L"Click 'Folder...' or '.exe' above to select any custom port.";
             }
             draw_text(path_line, { 284, 536, 980, 558 }, tf_mono, sel->installed ? 0x86EFAC : 0xFCD34D);
+
+            float p = progress.load();
+            if (busy.load() || p > 0.0f) {
+                fill_round({ 264, 570, 996, 576 }, 0x201A24, 3.0f);
+                fill_round_gradient({ 264, 570, 264.0f + 732.0f * std::clamp(p, 0.0f, 1.0f), 576 }, 0xF0C6C3, 0x9C2C5B, 3.0f);
+            }
         }
     }
 

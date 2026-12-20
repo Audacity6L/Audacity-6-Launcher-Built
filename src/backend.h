@@ -758,8 +758,9 @@ inline bool is_game_process_running() {
     PROCESSENTRY32W pe = {};
     pe.dwSize = sizeof(pe);
     static const wchar_t* kPortProcs[] = {
-        L"audacity6.exe", L"larp.exe", L"vodka.exe", L"cnf.exe",
-        L"victory.exe", L"victory_new.exe", L"revictory.exe",
+        L"audacity6.exe", L"larp.exe", L"vodka.exe", L"vodka-launcher.exe",
+        L"clancy.exe", L"kelvaroq.exe", L"revive.exe",
+        L"cnf.exe", L"victory.exe", L"victory_new.exe", L"revictory.exe",
         L"Foxhound.exe", L"darner.exe"
     };
     bool found = false;

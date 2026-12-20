@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 
 namespace audacity {
 
-inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.4";
+inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.5";
 inline constexpr const wchar_t* OFFICIAL_MANIFEST_URL = L"https://audacity-bot.auda6.workers.dev/manifest.json";
 
 inline bool is_custom_manifest_url(const std::wstring& url) {
@@ -68,15 +68,16 @@ struct LauncherConfig {
     std::vector<ProfileEntry> profiles;
 
     // Multi-Port / Compatibility Host Selection
-    std::wstring active_port = L"audacity6"; // audacity6 | larpcity | larp-amd | vodka | cnf | revictory | foxhound | darner | custom
-    std::wstring port_path_larpcity;
-    std::wstring port_path_larp_amd;
+    std::wstring active_port = L"audacity6"; // audacity6 | vodka | vodka-rdna | clancy-larp | kelvaroq | larpcity | victory-bogdy | revive | custom
     std::wstring port_path_vodka;
-    std::wstring port_path_cnf;
-    std::wstring port_path_revictory;
-    std::wstring port_path_foxhound;
-    std::wstring port_path_darner;
+    std::wstring port_path_vodka_rdna;
+    std::wstring port_path_clancy_larp;
+    std::wstring port_path_kelvaroq;
+    std::wstring port_path_larpcity;
+    std::wstring port_path_victory_bogdy;
+    std::wstring port_path_revive;
     std::wstring port_path_custom;
+    bool sync_mod_api_on_launch = true;
 
     // Easy Server Creator settings
     std::wstring host_server_name = L"My Audacity6 Server";
@@ -269,14 +270,15 @@ inline LauncherConfig load_launcher_config() {
     load_w("rip_message", cfg.rip_message);
     load_w("active_port", cfg.active_port);
     if (cfg.active_port.empty()) cfg.active_port = L"audacity6";
-    load_w("port_path_larpcity", cfg.port_path_larpcity);
-    load_w("port_path_larp_amd", cfg.port_path_larp_amd);
     load_w("port_path_vodka", cfg.port_path_vodka);
-    load_w("port_path_cnf", cfg.port_path_cnf);
-    load_w("port_path_revictory", cfg.port_path_revictory);
-    load_w("port_path_foxhound", cfg.port_path_foxhound);
-    load_w("port_path_darner", cfg.port_path_darner);
+    load_w("port_path_vodka_rdna", cfg.port_path_vodka_rdna);
+    load_w("port_path_clancy_larp", cfg.port_path_clancy_larp);
+    load_w("port_path_kelvaroq", cfg.port_path_kelvaroq);
+    load_w("port_path_larpcity", cfg.port_path_larpcity);
+    load_w("port_path_victory_bogdy", cfg.port_path_victory_bogdy);
+    load_w("port_path_revive", cfg.port_path_revive);
     load_w("port_path_custom", cfg.port_path_custom);
+    cfg.sync_mod_api_on_launch = json_get_bool(raw, "sync_mod_api_on_launch", true);
     load_w("host_server_name", cfg.host_server_name);
     load_w("host_room_code", cfg.host_room_code);
     cfg.host_max_players = json_get_int(raw, "host_max_players", 32);
@@ -335,14 +337,15 @@ inline void save_launcher_config(const LauncherConfig& cfg) {
         << "  \"rip_message\": \"" << json_escape(wide_to_utf8(cfg.rip_message)) << "\",\n"
         << "  \"active_profile\": " << cfg.active_profile << ",\n"
         << "  \"active_port\": \"" << json_escape(wide_to_utf8(cfg.active_port)) << "\",\n"
-        << "  \"port_path_larpcity\": \"" << json_escape(wide_to_utf8(cfg.port_path_larpcity)) << "\",\n"
-        << "  \"port_path_larp_amd\": \"" << json_escape(wide_to_utf8(cfg.port_path_larp_amd)) << "\",\n"
         << "  \"port_path_vodka\": \"" << json_escape(wide_to_utf8(cfg.port_path_vodka)) << "\",\n"
-        << "  \"port_path_cnf\": \"" << json_escape(wide_to_utf8(cfg.port_path_cnf)) << "\",\n"
-        << "  \"port_path_revictory\": \"" << json_escape(wide_to_utf8(cfg.port_path_revictory)) << "\",\n"
-        << "  \"port_path_foxhound\": \"" << json_escape(wide_to_utf8(cfg.port_path_foxhound)) << "\",\n"
-        << "  \"port_path_darner\": \"" << json_escape(wide_to_utf8(cfg.port_path_darner)) << "\",\n"
+        << "  \"port_path_vodka_rdna\": \"" << json_escape(wide_to_utf8(cfg.port_path_vodka_rdna)) << "\",\n"
+        << "  \"port_path_clancy_larp\": \"" << json_escape(wide_to_utf8(cfg.port_path_clancy_larp)) << "\",\n"
+        << "  \"port_path_kelvaroq\": \"" << json_escape(wide_to_utf8(cfg.port_path_kelvaroq)) << "\",\n"
+        << "  \"port_path_larpcity\": \"" << json_escape(wide_to_utf8(cfg.port_path_larpcity)) << "\",\n"
+        << "  \"port_path_victory_bogdy\": \"" << json_escape(wide_to_utf8(cfg.port_path_victory_bogdy)) << "\",\n"
+        << "  \"port_path_revive\": \"" << json_escape(wide_to_utf8(cfg.port_path_revive)) << "\",\n"
         << "  \"port_path_custom\": \"" << json_escape(wide_to_utf8(cfg.port_path_custom)) << "\",\n"
+        << "  \"sync_mod_api_on_launch\": " << (cfg.sync_mod_api_on_launch ? "true" : "false") << ",\n"
         << "  \"host_server_name\": \"" << json_escape(wide_to_utf8(cfg.host_server_name)) << "\",\n"
         << "  \"host_room_code\": \"" << json_escape(wide_to_utf8(cfg.host_room_code)) << "\",\n"
         << "  \"host_max_players\": " << cfg.host_max_players << "\n"

@@ -434,7 +434,18 @@ inline bool install_portwatch_server_mod(
     fs::create_directories(stage, ec);
 
     size_t sl = best_url.find_last_of('/');
-    std::wstring fname = utf8_to_wide(sl != std::string::npos ? best_url.substr(sl + 1) : "mod_asset");
+    std::string raw_fname = (sl != std::string::npos) ? best_url.substr(sl + 1) : "mod_asset";
+    size_t qmark = raw_fname.find('?');
+    if (qmark != std::string::npos) raw_fname.resize(qmark);
+    std::string clean_fname;
+    for (char c : raw_fname) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+            clean_fname.push_back(c);
+        }
+    }
+    if (clean_fname.empty() || clean_fname.find("..") != std::string::npos) clean_fname = "mod_asset.zip";
+    std::wstring fname = utf8_to_wide(clean_fname);
     fs::path dl_path = stage / fname;
 
     if (log_cb) log_cb(L"Downloading verified asset: " + fname + L"...");

@@ -100,6 +100,7 @@ private:
         // 1. English (default fallback)
         add_pack(packs_, "en", "English", false, {
             {"nav_play", "Play"},
+            {"nav_ports", "Ports"},
             {"nav_mp", "Multiplayer"},
             {"nav_settings", "Settings"},
             {"nav_profiles", "Profiles"},
@@ -247,6 +248,7 @@ private:
         // 4. German (Deutsch)
         add_pack(packs_, "de", "Deutsch (German)", false, {
             {"nav_play", "Spielen"},
+            {"nav_ports", "Ports"},
             {"nav_mp", "Multiplayer"},
             {"nav_settings", "Einstellungen"},
             {"nav_profiles", "Profile"},
@@ -455,7 +457,7 @@ private:
         std::sort(files.begin(), files.end());
 
         static const char* kKeys[] = {
-            "nav_play", "nav_mp", "nav_settings", "nav_profiles", "nav_install", "nav_console",
+            "nav_play", "nav_ports", "nav_mp", "nav_settings", "nav_profiles", "nav_install", "nav_console",
             "btn_launch", "btn_host", "btn_stop", "btn_sp", "btn_join_mp", "btn_connect_dc",
             "btn_waiting_dc", "btn_install_now", "btn_update_now", "btn_install_sync",
             "btn_downloading", "btn_browse", "btn_verify", "btn_warm",

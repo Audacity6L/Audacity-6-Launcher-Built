@@ -732,19 +732,27 @@ struct SessionTelemetry {
     int tex_null_no_room = 0;
 };
 
-// Returns true while audacity6.exe is active in the OS process list.
+// Returns true while audacity6.exe or another supported port executable is active in the OS process list.
 inline bool is_game_process_running() {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W pe = {};
     pe.dwSize = sizeof(pe);
+    static const wchar_t* kPortProcs[] = {
+        L"audacity6.exe", L"larp.exe", L"vodka.exe", L"cnf.exe",
+        L"victory.exe", L"victory_new.exe", L"revictory.exe",
+        L"Foxhound.exe", L"darner.exe"
+    };
     bool found = false;
     if (Process32FirstW(snap, &pe)) {
         do {
-            if (_wcsicmp(pe.szExeFile, L"audacity6.exe") == 0) {
-                found = true;
-                break;
+            for (const wchar_t* pn : kPortProcs) {
+                if (_wcsicmp(pe.szExeFile, pn) == 0) {
+                    found = true;
+                    break;
+                }
             }
+            if (found) break;
         } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);

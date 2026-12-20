@@ -2,6 +2,7 @@
 #include "config.h"
 #include "i18n.h"
 #include "logo_data.h"
+#include "ports.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -33,6 +34,7 @@ constexpr int ID_EDIT_NAME     = 1003;
 
 enum class Tab {
     Play,
+    Ports,
     Multiplayer,
     Settings,
     Profiles,
@@ -44,6 +46,7 @@ enum class Tab {
 enum class BtnId {
     None,
     TabPlay,
+    TabPorts,
     TabMultiplayer,
     TabSettings,
     TabProfiles,
@@ -64,6 +67,23 @@ enum class BtnId {
     LinkProfiles,
     LinkSettings,
     LinkInstall,
+    LinkPorts,
+    // Multi-Port / Compatibility Host actions
+    PortCard0,
+    PortCard1,
+    PortCard2,
+    PortCard3,
+    PortCard4,
+    PortCard5,
+    PortCard6,
+    PortCard7,
+    PortCard8,
+    PortAutoDetect,
+    PortBrowseFolder,
+    PortBrowseFile,
+    PortOpenRepo,
+    PortOpenFolder,
+    PortClearPath,
     // Settings toggles
     Res900p,
     Res1080p,
@@ -129,6 +149,7 @@ enum class BtnStyle {
     PillToggle,
     TextLink,
     ProfileCard,
+    PortCard,
 };
 
 struct UiButton {
@@ -139,6 +160,7 @@ struct UiButton {
     BtnStyle style = BtnStyle::SecondaryDark;
     bool enabled = true;
     bool active = false;
+    bool ok_dot = false;
 };
 
 static D2D1_COLOR_F rgba(uint32_t rgb, float a = 1.0f) {
@@ -206,6 +228,7 @@ public:
     int selected_save = 0;
     int save_page = 0;
     std::wstring save_status_msg;
+    std::vector<PortStatus> available_ports;
     std::mutex state_mu;
     std::deque<std::wstring> logs;
 
@@ -360,6 +383,21 @@ public:
         return cfg.profiles[idx];
     }
 
+    const PortStatus* active_port_status() const {
+        return find_port_status(available_ports, cfg.active_port);
+    }
+
+    bool active_port_ready() const {
+        const PortStatus* ps = active_port_status();
+        if (!ps) return verify.ready_to_play;
+        return ps->installed;
+    }
+
+    std::wstring active_port_name() const {
+        const PortStatus* ps = active_port_status();
+        return ps ? ps->spec.name : L"Audacity6";
+    }
+
     std::wstring read_edit(HWND h) {
         int len = GetWindowTextLengthW(h);
         std::wstring s(len, L'\0');
@@ -474,8 +512,8 @@ public:
     }
 
     void rebuild_buttons() {
-        bool ready = verify.ready_to_play && !busy.load();
-        bool mp_ready = ready && discord_verified.load();
+        bool ready = active_port_ready() && !busy.load();
+        bool mp_ready = verify.ready_to_play && !busy.load() && discord_verified.load();
         bool server_ok = verify.server_available && !busy.load();
         bool hosting = procs.is_server_running();
 
@@ -497,12 +535,13 @@ public:
 
         // Sidebar Navigation
         buttons.push_back({ BtnId::TabPlay,        { 14, 92,  SIDEBAR_W - 14, 128 }, i18n.tr("nav_play"),     L"", BtnStyle::NavItem, true, active_tab == Tab::Play });
-        buttons.push_back({ BtnId::TabMultiplayer, { 14, 132, SIDEBAR_W - 14, 168 }, i18n.tr("nav_mp"),       L"", BtnStyle::NavItem, true, active_tab == Tab::Multiplayer });
-        buttons.push_back({ BtnId::TabSettings,    { 14, 172, SIDEBAR_W - 14, 208 }, i18n.tr("nav_settings"), L"", BtnStyle::NavItem, true, active_tab == Tab::Settings });
-        buttons.push_back({ BtnId::TabProfiles,    { 14, 212, SIDEBAR_W - 14, 248 }, i18n.tr("nav_profiles"), L"", BtnStyle::NavItem, true, active_tab == Tab::Profiles });
-        buttons.push_back({ BtnId::TabSaves,       { 14, 252, SIDEBAR_W - 14, 288 }, L"Saves",                L"", BtnStyle::NavItem, true, active_tab == Tab::Saves });
-        buttons.push_back({ BtnId::TabInstall,     { 14, 292, SIDEBAR_W - 14, 328 }, i18n.tr("nav_install"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Install });
-        buttons.push_back({ BtnId::TabLogs,        { 14, 332, SIDEBAR_W - 14, 368 }, i18n.tr("nav_console"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Logs });
+        buttons.push_back({ BtnId::TabPorts,       { 14, 132, SIDEBAR_W - 14, 168 }, i18n.tr("nav_ports"),    L"", BtnStyle::NavItem, true, active_tab == Tab::Ports });
+        buttons.push_back({ BtnId::TabMultiplayer, { 14, 172, SIDEBAR_W - 14, 208 }, i18n.tr("nav_mp"),       L"", BtnStyle::NavItem, true, active_tab == Tab::Multiplayer });
+        buttons.push_back({ BtnId::TabSettings,    { 14, 212, SIDEBAR_W - 14, 248 }, i18n.tr("nav_settings"), L"", BtnStyle::NavItem, true, active_tab == Tab::Settings });
+        buttons.push_back({ BtnId::TabProfiles,    { 14, 252, SIDEBAR_W - 14, 288 }, i18n.tr("nav_profiles"), L"", BtnStyle::NavItem, true, active_tab == Tab::Profiles });
+        buttons.push_back({ BtnId::TabSaves,       { 14, 292, SIDEBAR_W - 14, 328 }, L"Saves",                L"", BtnStyle::NavItem, true, active_tab == Tab::Saves });
+        buttons.push_back({ BtnId::TabInstall,     { 14, 332, SIDEBAR_W - 14, 368 }, i18n.tr("nav_install"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Install });
+        buttons.push_back({ BtnId::TabLogs,        { 14, 372, SIDEBAR_W - 14, 408 }, i18n.tr("nav_console"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Logs });
 
         // Persistent Bottom Launch Bar (across all tabs!)
         buttons.push_back({ BtnId::LaunchPrimary, { 846, BOTTOM_BAR_Y + 15, 1004, BOTTOM_BAR_Y + 61 },
@@ -537,6 +576,44 @@ public:
             buttons.push_back({ BtnId::LinkProfiles, { 384, 444, 444, 464 }, L"Manage >",    L"", BtnStyle::TextLink, true, false });
             buttons.push_back({ BtnId::LinkSettings, { 576, 444, 646, 464 }, L"Configure >", L"", BtnStyle::TextLink, true, false });
             buttons.push_back({ BtnId::LinkInstall,  { 768, 444, 830, 464 }, L"Inspect >",   L"", BtnStyle::TextLink, true, false });
+            buttons.push_back({ BtnId::LinkPorts,    { 936, 444, 994, 464 }, L"Switch >",    L"", BtnStyle::TextLink, true, false });
+        } else if (active_tab == Tab::Ports) {
+            const PortStatus* sel = active_port_status();
+            bool can_cfg = sel && !sel->spec.built_in;
+            bool has_repo = sel && !sel->spec.repo_url.empty();
+            bool has_dir = sel && !sel->detected_dir.empty();
+            bool has_custom_path = sel && !sel->configured_path.empty();
+
+            buttons.push_back({ BtnId::PortAutoDetect,   { 264, 122, 394, 156 }, L"Auto-Detect",    L"", BtnStyle::SecondaryDark, true, false });
+            buttons.push_back({ BtnId::PortBrowseFolder, { 404, 122, 534, 156 }, L"Set Folder...",  L"", BtnStyle::PrimaryAccent, can_cfg, false });
+            buttons.push_back({ BtnId::PortBrowseFile,   { 544, 122, 684, 156 }, L"Pick .exe/.cmd", L"", BtnStyle::SecondaryDark, can_cfg, false });
+            buttons.push_back({ BtnId::PortOpenRepo,     { 694, 122, 792, 156 }, L"Open Repo",      L"", BtnStyle::SecondaryDark, has_repo, false });
+            buttons.push_back({ BtnId::PortOpenFolder,   { 802, 122, 900, 156 }, L"Open Dir",       L"", BtnStyle::SecondaryDark, has_dir, false });
+            buttons.push_back({ BtnId::PortClearPath,    { 910, 122, 996, 156 }, L"Clear",          L"", BtnStyle::DangerSubtle,  has_custom_path, false });
+
+            static const BtnId kPortBtns[9] = {
+                BtnId::PortCard0, BtnId::PortCard1, BtnId::PortCard2,
+                BtnId::PortCard3, BtnId::PortCard4, BtnId::PortCard5,
+                BtnId::PortCard6, BtnId::PortCard7, BtnId::PortCard8
+            };
+            for (int i = 0; i < (int)available_ports.size() && i < 9; ++i) {
+                const auto& ps = available_ports[i];
+                int col = i % 3;
+                int row = i / 3;
+                float x0 = 264.0f + col * 248.0f;
+                float y0 = 172.0f + row * 92.0f;
+                std::wstring sub = ps.spec.tag + L"  |  " + (ps.installed ? L"Ready" : L"Not Found");
+                buttons.push_back({
+                    kPortBtns[i],
+                    { x0, y0, x0 + 236.0f, y0 + 82.0f },
+                    ps.spec.name,
+                    sub,
+                    BtnStyle::PortCard,
+                    true,
+                    cfg.active_port == ps.spec.id,
+                    ps.installed
+                });
+            }
         } else if (active_tab == Tab::Multiplayer) {
             buttons.push_back({ BtnId::QuickJoin,  { 264, 238, 488, 282 },
                 discord_verified.load() ? L"Join Server" : L"Link Discord to Join",
@@ -627,6 +704,7 @@ public:
 
     void refresh_verification() {
         verify = verify_installation(cfg.game_dir);
+        available_ports = scan_available_ports(cfg, verify);
         cache_stats = scan_cache_stats(cfg.game_dir);
         last_run = read_last_run_info(cfg.game_dir);
         if (!show_session_summary) {
@@ -634,6 +712,86 @@ public:
         }
         rebuild_buttons();
         InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    void pick_port_folder() {
+        const PortStatus* sel = active_port_status();
+        if (!sel || sel->spec.built_in) return;
+        std::wstring pid = sel->spec.id;
+        std::wstring pname = sel->spec.name;
+        IFileOpenDialog* dlg = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+            DWORD opts = 0;
+            dlg->GetOptions(&opts);
+            dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST);
+            std::wstring title = L"Select " + pname + L" installation folder";
+            dlg->SetTitle(title.c_str());
+            if (SUCCEEDED(dlg->Show(hwnd))) {
+                IShellItem* item = nullptr;
+                if (SUCCEEDED(dlg->GetResult(&item))) {
+                    PWSTR path = nullptr;
+                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                        set_configured_port_path(cfg, pid, path);
+                        CoTaskMemFree(path);
+                        save_launcher_config(cfg);
+                        add_log(pname + L" folder set to: " + get_configured_port_path(cfg, pid));
+                        refresh_verification();
+                    }
+                    item->Release();
+                }
+            }
+            dlg->Release();
+        }
+    }
+
+    void pick_port_file() {
+        const PortStatus* sel = active_port_status();
+        if (!sel || sel->spec.built_in) return;
+        std::wstring pid = sel->spec.id;
+        std::wstring pname = sel->spec.name;
+        IFileOpenDialog* dlg = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+            COMDLG_FILTERSPEC filters[2] = {
+                { L"Port Executables & Scripts (*.exe;*.cmd;*.bat)", L"*.exe;*.cmd;*.bat" },
+                { L"All Files (*.*)", L"*.*" }
+            };
+            dlg->SetFileTypes(2, filters);
+            std::wstring title = L"Select " + pname + L" executable or launch script";
+            dlg->SetTitle(title.c_str());
+            if (SUCCEEDED(dlg->Show(hwnd))) {
+                IShellItem* item = nullptr;
+                if (SUCCEEDED(dlg->GetResult(&item))) {
+                    PWSTR path = nullptr;
+                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                        set_configured_port_path(cfg, pid, path);
+                        CoTaskMemFree(path);
+                        save_launcher_config(cfg);
+                        add_log(pname + L" executable set to: " + get_configured_port_path(cfg, pid));
+                        refresh_verification();
+                    }
+                    item->Release();
+                }
+            }
+            dlg->Release();
+        }
+    }
+
+    void launch_active_port(bool auto_mp) {
+        std::wstring msg;
+        const PortStatus* sel = active_port_status();
+        if (!sel || sel->spec.built_in) {
+            if (auto_mp && !discord_verified.load()) {
+                add_log(L"Online Multiplayer requires a linked Verified Discord Account! Click Connect Discord.");
+                switch_tab(Tab::Multiplayer);
+                return;
+            }
+            write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, auto_mp);
+            procs.launch_game(cfg.game_dir, cfg, msg);
+            add_log(msg);
+            return;
+        }
+        launch_external_port(*sel, cfg, msg);
+        add_log(msg);
     }
 
     void pick_folder() {
@@ -836,6 +994,10 @@ public:
         std::wstring msg;
         switch (id) {
             case BtnId::TabPlay:        switch_tab(Tab::Play); break;
+            case BtnId::TabPorts:
+                available_ports = scan_available_ports(cfg, verify);
+                switch_tab(Tab::Ports);
+                break;
             case BtnId::TabMultiplayer: switch_tab(Tab::Multiplayer); break;
             case BtnId::TabSettings:    switch_tab(Tab::Settings); break;
             case BtnId::TabProfiles:    switch_tab(Tab::Profiles); break;
@@ -849,6 +1011,59 @@ public:
             case BtnId::LinkProfiles:   switch_tab(Tab::Profiles); break;
             case BtnId::LinkSettings:   switch_tab(Tab::Settings); break;
             case BtnId::LinkInstall:    switch_tab(Tab::Install); break;
+            case BtnId::LinkPorts:
+                available_ports = scan_available_ports(cfg, verify);
+                switch_tab(Tab::Ports);
+                break;
+            case BtnId::PortCard0: case BtnId::PortCard1: case BtnId::PortCard2:
+            case BtnId::PortCard3: case BtnId::PortCard4: case BtnId::PortCard5:
+            case BtnId::PortCard6: case BtnId::PortCard7: case BtnId::PortCard8: {
+                int idx = (int)id - (int)BtnId::PortCard0;
+                if (idx >= 0 && idx < (int)available_ports.size()) {
+                    cfg.active_port = available_ports[idx].spec.id;
+                    save_launcher_config(cfg);
+                    add_log(L"Selected port: " + available_ports[idx].spec.name);
+                    rebuild_buttons();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                break;
+            }
+            case BtnId::PortAutoDetect: {
+                available_ports = scan_available_ports(cfg, verify);
+                int found = 0;
+                for (const auto& p : available_ports) if (p.installed) ++found;
+                add_log(L"Port scan complete: " + std::to_wstring(found) + L" / " + std::to_wstring(available_ports.size()) + L" ports ready.");
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+            case BtnId::PortBrowseFolder: pick_port_folder(); break;
+            case BtnId::PortBrowseFile:   pick_port_file(); break;
+            case BtnId::PortOpenRepo: {
+                const PortStatus* sel = active_port_status();
+                if (sel && !sel->spec.repo_url.empty()) {
+                    ShellExecuteW(nullptr, L"open", sel->spec.repo_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    add_log(L"Opened repository: " + sel->spec.repo_url);
+                }
+                break;
+            }
+            case BtnId::PortOpenFolder: {
+                const PortStatus* sel = active_port_status();
+                if (sel && !sel->detected_dir.empty()) {
+                    ShellExecuteW(nullptr, L"open", sel->detected_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }
+                break;
+            }
+            case BtnId::PortClearPath: {
+                const PortStatus* sel = active_port_status();
+                if (sel && !sel->spec.built_in) {
+                    set_configured_port_path(cfg, sel->spec.id, L"");
+                    save_launcher_config(cfg);
+                    add_log(L"Cleared custom path for " + sel->spec.name + L".");
+                    refresh_verification();
+                }
+                break;
+            }
             case BtnId::BrowseFolder:   pick_folder(); break;
             case BtnId::Reverify:
                 refresh_verification();
@@ -861,18 +1076,9 @@ public:
                 procs.warm_shaders(cfg.game_dir, msg);
                 add_log(msg);
                 break;
-            case BtnId::LaunchPrimary: {
-                bool auto_mp = current_profile().auto_connect;
-                if (auto_mp && !discord_verified.load()) {
-                    add_log(L"Online Multiplayer requires a linked Verified Discord Account! Click Connect Discord.");
-                    switch_tab(Tab::Multiplayer);
-                    break;
-                }
-                write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, auto_mp);
-                procs.launch_game(cfg.game_dir, cfg, msg);
-                add_log(msg);
+            case BtnId::LaunchPrimary:
+                launch_active_port(current_profile().auto_connect);
                 break;
-            }
             case BtnId::ConnectDiscord:
                 start_discord_oauth();
                 break;
@@ -887,9 +1093,7 @@ public:
                 InvalidateRect(hwnd, nullptr, FALSE);
                 break;
             case BtnId::PlaySingleplayer:
-                write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, false);
-                procs.launch_game(cfg.game_dir, cfg, msg);
-                add_log(msg);
+                launch_active_port(false);
                 break;
             case BtnId::QuickJoin:
                 write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, true);
@@ -1230,12 +1434,13 @@ public:
             draw_text(last_run.title,  { 272, BOTTOM_BAR_Y + 15, 718, BOTTOM_BAR_Y + 34 }, tf_label, 0xFB7185);
             draw_text(last_run.detail, { 272, BOTTOM_BAR_Y + 35, 718, BOTTOM_BAR_Y + 58 }, tf_muted, 0xFDA4AF);
         } else {
-            fill_round({ 256, BOTTOM_BAR_Y + 18, 260, BOTTOM_BAR_Y + 56 }, verify.ready_to_play ? 0xC66381 : 0xF59E0B, 2.0f);
-            std::wstring hdr = verify.ready_to_play
-                ? (i18n.tr("bar_ready") + current_profile().name)
-                : i18n.tr("bar_setup");
+            bool pr = active_port_ready();
+            fill_round({ 256, BOTTOM_BAR_Y + 18, 260, BOTTOM_BAR_Y + 56 }, pr ? 0xC66381 : 0xF59E0B, 2.0f);
+            std::wstring hdr = pr
+                ? (L"READY  |  PORT: " + active_port_name() + L"  |  " + current_profile().name)
+                : (L"SETUP REQUIRED  |  PORT: " + active_port_name() + L" (OPEN PORTS OR INSTALL)");
             draw_text(hdr, { 272, BOTTOM_BAR_Y + 16, 718, BOTTOM_BAR_Y + 34 }, tf_label, 0xD9A3AE);
-            std::wstring last = L"Click Launch to start Audacity6 with your active profile.";
+            std::wstring last = L"Click Launch to start " + active_port_name() + L" with your active profile.";
             {
                 std::lock_guard<std::mutex> lk(state_mu);
                 if (!logs.empty()) last = logs.back();
@@ -1327,12 +1532,53 @@ public:
         swprintf_s(cbuf, L"%d/%d core  |  %llu MB cache", verify.passed, verify.total, (unsigned long long)cache_stats.cache_mb);
         draw_text(cbuf, { 670, sy + 76, 830, sy + 98 }, tf_muted, 0x8F7C88);
 
-        // Col 4: Target
-        draw_text(L"TARGET", { 854, sy + 16, 990, sy + 34 }, tf_label, 0x9C8894);
-        draw_text(cfg.console_target == L"series-x" ? L"Profile X (High)" : L"Profile S (Balanced)",
-                  { 854, sy + 44, 994, sy + 72 }, tf_h2, 0xFDF2F4);
-        draw_text(cfg.show_hud ? L"Auto-Tuned  |  F3 HUD" : L"Auto-Tuned  |  HUD Off",
+        // Col 4: Active Port & Target
+        draw_text(L"ACTIVE PORT", { 854, sy + 16, 932, sy + 34 }, tf_label, 0x9C8894);
+        draw_text(active_port_name(),
+                  { 854, sy + 44, 994, sy + 72 }, tf_h2, active_port_ready() ? 0xFDF2F4 : 0xF59E0B);
+        std::wstring target_sub = (cfg.console_target == L"series-x" ? L"Series X" : L"Series S")
+                                + std::wstring(cfg.show_hud ? L"  |  F3 HUD" : L"  |  HUD Off");
+        draw_text(target_sub,
                   { 854, sy + 76, 994, sy + 98 }, tf_muted, 0x8F7C88);
+    }
+
+    void render_ports_tab() {
+        draw_text(L"Ports & Runners", { 264, 34, 720, 68 }, tf_hero, 0xFDF2F4);
+        draw_text(L"Choose which compatibility host / port to launch. Auto-detects installed ports or set any folder / .exe / .cmd.", { 264, 76, 996, 100 }, tf_body, 0x9C8894);
+        draw_line(264, 110, 1004, 110, 0x241E28);
+
+        // Selected Port Details Card below the 3x3 grid
+        const PortStatus* sel = active_port_status();
+        fill_round({ 264, 452, 996, 566 }, 0x141218, 10.0f);
+        stroke_round({ 264, 452, 996, 566 }, (sel && sel->installed) ? 0x34D399 : 0xC66381, 10.0f);
+        if (sel) {
+            fill_round({ 264, 466, 268, 552 }, sel->installed ? 0x34D399 : 0xF59E0B, 2.0f);
+            draw_text(L"SELECTED PORT DETAILS", { 284, 464, 560, 480 }, tf_label, 0xD9A3AE);
+
+            // Status pill on top-right of details card
+            uint32_t pill_bg = sel->installed ? 0x112B1E : 0x2B1E10;
+            uint32_t pill_bd = sel->installed ? 0x22C55E : 0xF59E0B;
+            uint32_t pill_fg = sel->installed ? 0x86EFAC : 0xFCD34D;
+            fill_round({ 848, 462, 980, 488 }, pill_bg, 6.0f);
+            stroke_round({ 848, 462, 980, 488 }, pill_bd, 6.0f);
+            draw_text(sel->installed ? L"READY TO LAUNCH" : L"PATH NOT SET", { 858, 468, 976, 486 }, tf_label, pill_fg);
+
+            draw_text(sel->spec.name + L"   (" + sel->spec.tag + L")", { 284, 484, 848, 510 }, tf_h2, 0xFDF2F4);
+            draw_text(sel->spec.description, { 284, 510, 980, 530 }, tf_muted, 0xB39FA9);
+
+            std::wstring path_line;
+            if (sel->installed && !sel->launch_target.empty()) {
+                path_line = L"Target: " + sel->launch_target;
+                if (path_line.size() > 96) path_line = L"Target: ..." + path_line.substr(path_line.size() - 86);
+            } else if (!sel->configured_path.empty()) {
+                path_line = L"Configured path invalid: " + sel->configured_path;
+            } else if (sel->spec.built_in) {
+                path_line = L"Open the Install tab to verify or download Audacity6 files.";
+            } else {
+                path_line = L"Not detected. Click 'Set Folder...' or 'Pick .exe/.cmd' above, or 'Open Repo' to download.";
+            }
+            draw_text(path_line, { 284, 536, 980, 558 }, tf_mono, sel->installed ? 0x86EFAC : 0xFCD34D);
+        }
     }
 
     void render_multiplayer_tab() {
@@ -1579,6 +1825,16 @@ public:
                 }
                 draw_text(b.label,    { b.rect.left + 22, b.rect.top + 18, b.rect.right - 110, b.rect.top + 46 }, tf_h1, 0xFDF2F4);
                 draw_text(b.sublabel, { b.rect.left + 22, b.rect.top + 52, b.rect.right - 24,  b.rect.bottom - 16 }, tf_body, 0x9C8894);
+            } else if (b.style == BtnStyle::PortCard) {
+                fill_round(b.rect, b.active ? 0x1F1624 : (is_hov ? 0x18141E : 0x141218), 10.0f);
+                stroke_round(b.rect, b.active ? 0xC66381 : 0x28202D, 10.0f);
+                if (b.active) {
+                    fill_round_gradient({ b.rect.left, b.rect.top + 12, b.rect.left + 3.5f, b.rect.bottom - 12 }, 0xF0C6C3, 0x9A2B5B, 1.5f);
+                    draw_text(L"ACTIVE", { b.rect.right - 56, b.rect.top + 14, b.rect.right - 10, b.rect.top + 30 }, tf_label, 0xE8B5B8);
+                }
+                draw_dot(b.rect.left + 20, b.rect.top + 26, 4.0f, b.ok_dot ? 0x34D399 : 0xF59E0B);
+                draw_text(b.label,    { b.rect.left + 32, b.rect.top + 14, b.rect.right - 60, b.rect.top + 40 }, tf_h2, 0xFDF2F4);
+                draw_text(b.sublabel, { b.rect.left + 16, b.rect.top + 46, b.rect.right - 12, b.rect.bottom - 10 }, tf_muted, b.ok_dot ? 0xB39FA9 : 0x8F7C88);
             }
         }
     }
@@ -1764,6 +2020,7 @@ public:
             render_sidebar();
             switch (active_tab) {
                 case Tab::Play:        render_play_tab(); break;
+                case Tab::Ports:       render_ports_tab(); break;
                 case Tab::Multiplayer: render_multiplayer_tab(); break;
                 case Tab::Settings:    render_settings_tab(); break;
                 case Tab::Profiles:    render_profiles_tab(); break;

@@ -66,6 +66,17 @@ struct LauncherConfig {
     // Profiles
     int active_profile = 0;
     std::vector<ProfileEntry> profiles;
+
+    // Multi-Port / Compatibility Host Selection
+    std::wstring active_port = L"audacity6"; // audacity6 | larpcity | larp-amd | vodka | cnf | revictory | foxhound | darner | custom
+    std::wstring port_path_larpcity;
+    std::wstring port_path_larp_amd;
+    std::wstring port_path_vodka;
+    std::wstring port_path_cnf;
+    std::wstring port_path_revictory;
+    std::wstring port_path_foxhound;
+    std::wstring port_path_darner;
+    std::wstring port_path_custom;
 };
 
 struct ManifestInfo {
@@ -251,6 +262,16 @@ inline LauncherConfig load_launcher_config() {
     load_w("discord_username", cfg.discord_username);
     load_w("discord_invite", cfg.discord_invite);
     load_w("rip_message", cfg.rip_message);
+    load_w("active_port", cfg.active_port);
+    if (cfg.active_port.empty()) cfg.active_port = L"audacity6";
+    load_w("port_path_larpcity", cfg.port_path_larpcity);
+    load_w("port_path_larp_amd", cfg.port_path_larp_amd);
+    load_w("port_path_vodka", cfg.port_path_vodka);
+    load_w("port_path_cnf", cfg.port_path_cnf);
+    load_w("port_path_revictory", cfg.port_path_revictory);
+    load_w("port_path_foxhound", cfg.port_path_foxhound);
+    load_w("port_path_darner", cfg.port_path_darner);
+    load_w("port_path_custom", cfg.port_path_custom);
     if (cfg.logo_position != L"top-right" && cfg.logo_position != L"bottom-right" &&
         cfg.logo_position != L"top-left" && cfg.logo_position != L"bottom-left") {
         cfg.logo_position = L"top-right";
@@ -301,7 +322,16 @@ inline void save_launcher_config(const LauncherConfig& cfg) {
         << "  \"discord_username\": \"" << json_escape(wide_to_utf8(cfg.discord_username)) << "\",\n"
         << "  \"discord_invite\": \"" << json_escape(wide_to_utf8(cfg.discord_invite)) << "\",\n"
         << "  \"rip_message\": \"" << json_escape(wide_to_utf8(cfg.rip_message)) << "\",\n"
-        << "  \"active_profile\": " << cfg.active_profile << "\n"
+        << "  \"active_profile\": " << cfg.active_profile << ",\n"
+        << "  \"active_port\": \"" << json_escape(wide_to_utf8(cfg.active_port)) << "\",\n"
+        << "  \"port_path_larpcity\": \"" << json_escape(wide_to_utf8(cfg.port_path_larpcity)) << "\",\n"
+        << "  \"port_path_larp_amd\": \"" << json_escape(wide_to_utf8(cfg.port_path_larp_amd)) << "\",\n"
+        << "  \"port_path_vodka\": \"" << json_escape(wide_to_utf8(cfg.port_path_vodka)) << "\",\n"
+        << "  \"port_path_cnf\": \"" << json_escape(wide_to_utf8(cfg.port_path_cnf)) << "\",\n"
+        << "  \"port_path_revictory\": \"" << json_escape(wide_to_utf8(cfg.port_path_revictory)) << "\",\n"
+        << "  \"port_path_foxhound\": \"" << json_escape(wide_to_utf8(cfg.port_path_foxhound)) << "\",\n"
+        << "  \"port_path_darner\": \"" << json_escape(wide_to_utf8(cfg.port_path_darner)) << "\",\n"
+        << "  \"port_path_custom\": \"" << json_escape(wide_to_utf8(cfg.port_path_custom)) << "\"\n"
         << "}\n";
 }
 

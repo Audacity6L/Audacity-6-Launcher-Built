@@ -10,6 +10,8 @@ AudacityLauncher.exe
 
 # Local user config & signing certificates
 audacity_launcher.json
+.env
+Notes-LLM/
 *.pfx
 *.cer
 *.pvk

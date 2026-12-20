@@ -345,7 +345,6 @@ inline bool sync_mod_api_to_port(
 
     int copied = 0;
     const wchar_t* core_files[] = {
-        L"AudacityHook.dll",
         L"a6modloader.dll",
         L"multiplayer.asi",
         L"multiplayer.toml",
@@ -361,20 +360,39 @@ inline bool sync_mod_api_to_port(
         }
     }
 
-    // Place AudacityHook.dll next to the host executable (port_dir/ and port_dir/bin/) for DLL import resolution
+    // Hook DLL strategy (prevents double-hooking crashes on ViceHook-based ports like VODKA / Larp):
+    // - If the port already ships its own ViceHook.dll in mods/, keep it and remove any duplicate AudacityHook.dll
+    //   (multiplayer.asi and a6modloader.dll dynamically resolve ViceHook.dll via GetModuleHandleA).
+    // - Otherwise install AudacityHook.dll (which includes ScriptHookVI + ViceHook ABI exports).
     fs::path hook_src = src_mods / L"AudacityHook.dll";
-    if (fs::exists(hook_src, ec)) {
+    fs::path port_vicehook = dst_mods / L"ViceHook.dll";
+    bool has_native_vicehook = fs::exists(port_vicehook, ec) && fs::is_regular_file(port_vicehook, ec);
+    if (has_native_vicehook) {
+        fs::remove(dst_mods / L"AudacityHook.dll", ec);
+        ec.clear();
+    } else if (fs::exists(hook_src, ec) && fs::is_regular_file(hook_src, ec)) {
+        fs::copy_file(hook_src, dst_mods / L"AudacityHook.dll", fs::copy_options::overwrite_existing, ec);
+        if (!ec) ++copied;
+        ec.clear();
         fs::copy_file(hook_src, port_dir / L"AudacityHook.dll", fs::copy_options::overwrite_existing, ec);
         ec.clear();
         if (fs::exists(port_dir / L"bin", ec) && fs::is_directory(port_dir / L"bin", ec)) {
             fs::copy_file(hook_src, port_dir / L"bin" / L"AudacityHook.dll", fs::copy_options::overwrite_existing, ec);
             ec.clear();
         }
-        // Provide ViceHook.dll compatibility bridge if port doesn't already ship its own ViceHook.dll
-        fs::path vh_dst = dst_mods / L"ViceHook.dll";
-        if (!fs::exists(vh_dst, ec)) {
-            fs::copy_file(hook_src, vh_dst, fs::copy_options::none, ec);
-            ec.clear();
+    }
+
+    // Some ports launch from port_dir/bin/ and scan bin/mods/: mirror multiplayer.asi + multiplayer.toml there too
+    if (fs::exists(port_dir / L"bin", ec) && fs::is_directory(port_dir / L"bin", ec)) {
+        fs::path bin_mods = port_dir / L"bin" / L"mods";
+        if (fs::exists(bin_mods, ec) && fs::is_directory(bin_mods, ec)) {
+            for (const wchar_t* fn : { L"multiplayer.asi", L"multiplayer.toml", L"a6modloader.dll" }) {
+                fs::path s = src_mods / fn;
+                if (fs::exists(s, ec) && fs::is_regular_file(s, ec)) {
+                    fs::copy_file(s, bin_mods / fn, fs::copy_options::overwrite_existing, ec);
+                    ec.clear();
+                }
+            }
         }
     }
 
@@ -476,7 +494,10 @@ inline std::vector<PortStatus> scan_available_ports(const LauncherConfig& cfg, c
         }
 
         if (st.installed && !st.detected_dir.empty()) {
-            st.mod_api_synced = fs::exists(fs::path(st.detected_dir) / L"mods" / L"AudacityHook.dll", ec);
+            fs::path pmods = fs::path(st.detected_dir) / L"mods";
+            bool has_hook = fs::exists(pmods / L"AudacityHook.dll", ec) || fs::exists(pmods / L"ViceHook.dll", ec);
+            bool has_mp   = fs::exists(pmods / L"multiplayer.asi", ec);
+            st.mod_api_synced = has_hook && has_mp;
         }
 
         out.push_back(std::move(st));

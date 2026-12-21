@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 
 namespace audacity {
 
-inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.6";
+inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.7";
 inline constexpr const wchar_t* OFFICIAL_MANIFEST_URL = L"https://audacity-bot.auda6.workers.dev/manifest.json";
 
 inline bool is_custom_manifest_url(const std::wstring& url) {
@@ -45,7 +45,7 @@ struct LauncherConfig {
 
     // Display, Upscaling & Cache Settings
     std::wstring resolution = L"1920x1080";
-    std::wstring console_target = L"series-s"; // series-s | series-x
+    std::wstring console_target = L"series-s"; // series-s | series-x | ps5-pro
     std::wstring perf_mode = L"Performance";   // Performance | Quality | Safe
     bool frame_gen = true;
     bool show_hud = true;

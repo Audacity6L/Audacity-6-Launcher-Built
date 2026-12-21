@@ -128,6 +128,7 @@ enum class BtnId {
     CycleFpsCap,
     TargetSeriesS,
     TargetSeriesX,
+    TargetPs5Pro,
     ModePerf,
     ModeQuality,
     ModeSafe,
@@ -865,9 +866,10 @@ public:
             buttons.push_back({ BtnId::Res1080p,     { 350, 152, 434, 184 }, L"1920x1080", L"", BtnStyle::PillToggle, true, cfg.resolution == L"1920x1080" });
             buttons.push_back({ BtnId::Res1440p,     { 440, 152, 524, 184 }, L"2560x1440", L"", BtnStyle::PillToggle, true, cfg.resolution == L"2560x1440" });
             buttons.push_back({ BtnId::ResUltrawide, { 530, 152, 616, 184 }, L"3440x1440", L"", BtnStyle::PillToggle, true, cfg.resolution == L"3440x1440" });
-            // Target Console pills
-            buttons.push_back({ BtnId::TargetSeriesS, { 646, 152, 814, 184 }, L"Profile S (Balanced)", L"", BtnStyle::PillToggle, true, cfg.console_target == L"series-s" });
-            buttons.push_back({ BtnId::TargetSeriesX, { 822, 152, 996, 184 }, L"Profile X (High)",     L"", BtnStyle::PillToggle, true, cfg.console_target == L"series-x" });
+            // Target Console pills (Xbox Series S | Xbox Series X | PS5 Pro)
+            buttons.push_back({ BtnId::TargetSeriesS, { 646, 152, 758, 184 }, L"Series S", L"", BtnStyle::PillToggle, true, cfg.console_target == L"series-s" });
+            buttons.push_back({ BtnId::TargetSeriesX, { 764, 152, 876, 184 }, L"Series X", L"", BtnStyle::PillToggle, true, cfg.console_target == L"series-x" });
+            buttons.push_back({ BtnId::TargetPs5Pro,  { 882, 152, 996, 184 }, L"PS5 Pro",  L"", BtnStyle::PillToggle, true, cfg.console_target == L"ps5-pro" });
             // Row 2: Mode pills + FPS Cap + FrameGen + HUD toggles
             buttons.push_back({ BtnId::ModePerf,    { 264, 224, 360, 256 }, L"Performance", L"", BtnStyle::PillToggle, true, cfg.perf_mode == L"Performance" });
             buttons.push_back({ BtnId::ModeQuality, { 366, 224, 442, 256 }, L"Quality",     L"", BtnStyle::PillToggle, true, cfg.perf_mode == L"Quality" });
@@ -1617,6 +1619,7 @@ public:
             }
             case BtnId::TargetSeriesS: cfg.console_target = L"series-s"; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::TargetSeriesX: cfg.console_target = L"series-x"; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::TargetPs5Pro:  cfg.console_target = L"ps5-pro";  save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::ModePerf:      cfg.perf_mode = L"Performance"; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::ModeQuality:   cfg.perf_mode = L"Quality";     save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::ModeSafe:      cfg.perf_mode = L"Safe";        save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
@@ -2019,7 +2022,7 @@ public:
         draw_text(L"ACTIVE PORT", { 854, sy + 16, 932, sy + 34 }, tf_label, 0x9C8894);
         draw_text(active_port_name(),
                   { 854, sy + 44, 994, sy + 72 }, tf_h2, active_port_ready() ? 0xFDF2F4 : 0xF59E0B);
-        std::wstring target_sub = (cfg.console_target == L"series-x" ? L"Series X" : L"Series S")
+        std::wstring target_sub = (cfg.console_target == L"ps5-pro" ? L"PS5 Pro" : (cfg.console_target == L"series-x" ? L"Series X" : L"Series S"))
                                 + std::wstring(cfg.show_hud ? L"  |  F3 HUD" : L"  |  HUD Off");
         draw_text(target_sub,
                   { 854, sy + 76, 994, sy + 98 }, tf_muted, 0x8F7C88);

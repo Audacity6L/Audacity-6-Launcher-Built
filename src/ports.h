@@ -217,7 +217,9 @@ inline bool probe_port_in_dir(
     }
     if (!fs::is_directory(dir, ec)) return false;
 
-    const wchar_t* preferred_cmd = (console_target == L"series-x") ? L"series-x.cmd" : L"series-s.cmd";
+    const wchar_t* preferred_cmd = (console_target == L"ps5-pro")
+        ? L"ps5-pro.cmd"
+        : ((console_target == L"series-x") ? L"series-x.cmd" : L"series-s.cmd");
     const wchar_t* fallback_cmd  = (console_target == L"series-x") ? L"series-s.cmd" : L"series-x.cmd";
 
     auto try_rel = [&](const wchar_t* rel, const wchar_t* proc_hint) -> bool {

@@ -1660,9 +1660,9 @@ public:
                 open_session_summary(false);
                 break;
             case BtnId::CopySessionSummary:
-                copy_text_to_clipboard(hwnd, format_session_clipboard_text(curr_session, prev_session));
+                copy_text_to_clipboard(hwnd, redact_ips_in_text(format_session_clipboard_text(curr_session, prev_session)));
                 summary_copied = true;
-                add_log(L"Session telemetry summary copied to clipboard.");
+                add_log(L"Session telemetry summary copied to clipboard (IPs redacted).");
                 rebuild_buttons();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 break;
@@ -1750,14 +1750,7 @@ public:
                         if (SUCCEEDED(dlg->GetResult(&item))) {
                             PWSTR path = nullptr;
                             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                                fs::path src_p(path);
-                                std::string h_before = compute_file_sha256_hex(src_p);
-                                std::string h_after = compute_file_sha256_hex(src_p);
-                                if (!h_before.empty() && h_before != h_after) {
-                                    save_status_msg = L"Save import rejected: file contents changed during verification.";
-                                } else {
-                                    import_save_from_path(src_p, cfg.game_dir, save_status_msg);
-                                }
+                                import_save_from_path(fs::path(path), cfg.game_dir, save_status_msg);
                                 add_log(save_status_msg);
                                 CoTaskMemFree(path);
                                 save_files = scan_save_files();
@@ -2730,6 +2723,13 @@ public:
         if (prof_name.empty()) return;
         for (int i = 0; i < (int)cfg.profiles.size(); ++i) {
             if (_wcsicmp(cfg.profiles[i].name.c_str(), prof_name.c_str()) == 0) {
+                if (temp_only && cfg.temp_saved_active_profile < 0) {
+                    cfg.temp_saved_active_profile = cfg.active_profile;
+                    cfg.temp_saved_player_name = cfg.player_name;
+                    cfg.temp_saved_server_addr = cfg.server_addr;
+                } else if (!temp_only) {
+                    cfg.temp_saved_active_profile = -1;
+                }
                 cfg.active_profile = i;
                 cfg.player_name = cfg.profiles[i].player_name;
                 cfg.server_addr = cfg.profiles[i].server_addr;

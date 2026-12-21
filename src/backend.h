@@ -45,7 +45,8 @@ inline VerifyResult verify_installation(const fs::path& dir) {
     };
 
     bool has_launcher = has(L"console_audacity6.bat") || has(L"Audacity6.exe");
-    bool has_hook     = has(L"mods\\AudacityHook.dll") || has(L"mods\\ViceHook.dll");
+    bool has_hook     = has(L"mods\\AudacityHook.dll");
+    bool has_any_hook = has_hook || has(L"mods\\ViceHook.dll");
     bool has_mp_asi   = has(L"mods\\multiplayer.asi");
     bool has_mp_cfg   = has(L"mods\\multiplayer.toml");
     bool has_server   = has(L"Audacity6\\target\\debug\\audacity6-server.exe")
@@ -54,7 +55,7 @@ inline VerifyResult verify_installation(const fs::path& dir) {
 
     // Warn when any .asi mod exists in mods\ without an active AudacityHook.dll / ViceHook.dll host
     bool any_asi_without_hook = false;
-    if (!has_hook) {
+    if (!has_any_hook) {
         std::error_code ec;
         fs::path mdir = dir / L"mods";
         if (fs::exists(mdir, ec) && fs::is_directory(mdir, ec)) {
@@ -88,7 +89,7 @@ inline VerifyResult verify_installation(const fs::path& dir) {
     res.ready_to_play = (req_total > 0 && req_ok == req_total);
     res.server_available = has_server;
     if (any_asi_without_hook) {
-        res.items.push_back({ L"WARN: .asi mods present without AudacityHook.dll / ViceHook.dll", L"mods\\AudacityHook.dll", false, true });
+        res.items.push_back({ L"WARN: .asi mods present without AudacityHook.dll / ViceHook.dll", L"", false, false });
     }
     return res;
 }
@@ -451,53 +452,141 @@ inline std::wstring parse_quick_join_uri(const wchar_t* cmdline) {
     return (room.size() >= 4) ? room : L"";
 }
 
-// Parses `--profile <name>` or `--profile-temp <name>` from command line.
-inline bool parse_cli_profile_arg(const wchar_t* cmdline, std::wstring& out_name, bool& out_temp) {
+// Parses `--profile <name>` or `--profile-temp <name>` using CommandLineToArgvW so quoted paths
+// or URI arguments never trigger false substring matches.
+inline bool parse_cli_profile_arg(const wchar_t* /*cmdline*/, std::wstring& out_name, bool& out_temp) {
     out_name.clear();
     out_temp = false;
-    if (!cmdline || !cmdline[0]) return false;
-    std::wstring s(cmdline);
-    size_t pos = s.find(L"--profile-temp");
-    size_t flag_len = 14;
-    if (pos != std::wstring::npos) {
-        out_temp = true;
-    } else {
-        pos = s.find(L"--profile");
-        flag_len = 9;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return false;
+    for (int i = 1; i < argc; ++i) {
+        std::wstring arg(argv[i]);
+        if (arg == L"--profile-temp" && i + 1 < argc) {
+            out_name = argv[++i];
+            out_temp = true;
+            break;
+        }
+        if (arg.rfind(L"--profile-temp=", 0) == 0 && arg.size() > 15) {
+            out_name = arg.substr(15);
+            out_temp = true;
+            break;
+        }
+        if (arg == L"--profile" && i + 1 < argc) {
+            out_name = argv[++i];
+            out_temp = false;
+            break;
+        }
+        if (arg.rfind(L"--profile=", 0) == 0 && arg.size() > 10) {
+            out_name = arg.substr(10);
+            out_temp = false;
+            break;
+        }
     }
-    if (pos == std::wstring::npos) return false;
-    size_t i = pos + flag_len;
-    while (i < s.size() && (s[i] == L' ' || s[i] == L'=')) ++i;
-    if (i >= s.size()) return false;
-    if (s[i] == L'"') {
-        size_t end = s.find(L'"', i + 1);
-        out_name = (end != std::wstring::npos) ? s.substr(i + 1, end - i - 1) : s.substr(i + 1);
-    } else {
-        size_t end = s.find(L' ', i);
-        out_name = (end != std::wstring::npos) ? s.substr(i, end - i) : s.substr(i);
-    }
+    LocalFree(argv);
     return !out_name.empty();
 }
 
-// Redacts non-loopback IPv4 and IPv6 addresses before copying diagnostics/logs to clipboard.
+// Redacts non-loopback IPv4 and IPv6 addresses (bracketed and bare) before copying diagnostics/logs
+// to clipboard, while keeping loopback (127.0.0.1, ::1), unspecified (0.0.0.0, ::), timestamps,
+// hex-only paths (a::b, bad::fade), and version strings (1.0.2.1) intact.
 inline std::wstring redact_ips_in_text(const std::wstring& in) {
+    auto is_alnum = [](wchar_t c) { return iswalnum(c) != 0; };
+    auto is_hex   = [](wchar_t c) { return iswxdigit(c) != 0; };
+    auto is_digit = [](wchar_t c) { return c >= L'0' && c <= L'9'; };
+
     std::wstring out;
     out.reserve(in.size());
     size_t n = in.size();
     for (size_t i = 0; i < n; ) {
+        // 1. Bracketed IPv6: `[2001:db8::7]`
         if (in[i] == L'[') {
             size_t rb = in.find(L']', i + 1);
             if (rb != std::wstring::npos && rb > i + 2) {
                 std::wstring inner = in.substr(i + 1, rb - i - 1);
-                if (inner.find(L':') != std::wstring::npos && inner != L"::1" && inner != L"::") {
-                    bool hex_ok = true;
-                    for (wchar_t c : inner) {
-                        if (!(iswxdigit(c) || c == L':' || c == L'.' || c == L'%')) { hex_ok = false; break; }
+                size_t pct = inner.find(L'%');
+                std::wstring host = (pct == std::wstring::npos) ? inner : inner.substr(0, pct);
+                if (host.find(L':') != std::wstring::npos && host != L"::1" && host != L"::") {
+                    bool ok = true;
+                    for (wchar_t c : host) {
+                        if (!(is_hex(c) || c == L':' || c == L'.')) { ok = false; break; }
                     }
-                    if (hex_ok) {
+                    if (ok) {
                         out += L"[<ip>]";
                         i = rb + 1;
                         continue;
+                    }
+                }
+            }
+        }
+
+        bool prev_tok = (i > 0) && (is_alnum(in[i - 1]) || in[i - 1] == L'.' || in[i - 1] == L':' || in[i - 1] == L'_' || in[i - 1] == L'-');
+        if (!prev_tok && (is_hex(in[i]) || in[i] == L':')) {
+            // 2. Unbracketed IPv6: requires `::` or >=7 colons, plus at least one ASCII digit
+            size_t j = i, colons = 0;
+            bool has_double_colon = false, has_digit = false;
+            while (j < n && (is_hex(in[j]) || in[j] == L':' || in[j] == L'.')) {
+                if (in[j] == L':') {
+                    ++colons;
+                    if (j > i && in[j - 1] == L':') has_double_colon = true;
+                }
+                if (is_digit(in[j])) has_digit = true;
+                ++j;
+            }
+            if ((has_double_colon || colons >= 7) && j < n && in[j] == L'%') {
+                ++j;
+                while (j < n && (is_alnum(in[j]) || in[j] == L'_' || in[j] == L'-' || in[j] == L'.')) ++j;
+            }
+            if ((has_double_colon || colons >= 7) && has_digit) {
+                size_t end = j;
+                while (end > i && (in[end - 1] == L':' || in[end - 1] == L'.')) {
+                    if (in[end - 1] == L':' && end >= i + 2 && in[end - 2] == L':') break;
+                    --end;
+                }
+                bool next_ok = (end == n) || !is_alnum(in[end]);
+                std::wstring cand = in.substr(i, end - i);
+                size_t pct = cand.find(L'%');
+                std::wstring host = (pct == std::wstring::npos) ? cand : cand.substr(0, pct);
+                if (next_ok && host != L"::1" && host != L"::" && host.size() >= 3) {
+                    out += L"<ip>";
+                    i = end;
+                    continue;
+                }
+            }
+
+            // 3. IPv4: exact 4 decimal octets 0..255 without leading zeros
+            if (is_digit(in[i])) {
+                size_t k = i;
+                while (k < n && (is_digit(in[k]) || in[k] == L'.')) ++k;
+                size_t end = k;
+                while (end > i && in[end - 1] == L'.') --end;
+                bool next_ok = (end == n) || !(is_alnum(in[end]) || in[end] == L'.' || in[end] == L'_' || in[end] == L'-');
+                if (next_ok && end > i) {
+                    std::wstring cand = in.substr(i, end - i);
+                    int oct[4] = {};
+                    int oi = 0;
+                    bool valid = true;
+                    size_t p = 0;
+                    while (p < cand.size() && oi < 4) {
+                        size_t dot = cand.find(L'.', p);
+                        std::wstring part = (dot == std::wstring::npos) ? cand.substr(p) : cand.substr(p, dot - p);
+                        if (part.empty() || part.size() > 3 || (part.size() > 1 && part[0] == L'0')) { valid = false; break; }
+                        int val = 0;
+                        for (wchar_t c : part) { if (!is_digit(c)) { valid = false; break; } val = val * 10 + (c - L'0'); }
+                        if (!valid || val > 255) { valid = false; break; }
+                        oct[oi++] = val;
+                        if (dot == std::wstring::npos) { p = cand.size(); break; }
+                        p = dot + 1;
+                    }
+                    if (valid && oi == 4 && p == cand.size()) {
+                        bool is_loopback = (oct[0] == 127);
+                        bool is_unspec   = (oct[0] == 0 && oct[1] == 0 && oct[2] == 0 && oct[3] == 0);
+                        bool is_ver_like = (oct[0] == 1 && oct[1] == 0 && oct[2] <= 9);
+                        if (!is_loopback && !is_unspec && !is_ver_like) {
+                            out += L"<ip>";
+                            i = end;
+                            continue;
+                        }
                     }
                 }
             }
@@ -1422,6 +1511,8 @@ inline bool backup_all_saves(const fs::path& game_dir, fs::path& out_zip, std::w
     return true;
 }
 
+inline std::string compute_file_sha256_hex(const fs::path& file_path);
+
 // Imports a save file or .zip bundle from another player into the active save directory (auto-backs up first!).
 inline bool import_save_from_path(const fs::path& src_file, const fs::path& game_dir, std::wstring& msg) {
     std::error_code ec;
@@ -1442,22 +1533,47 @@ inline bool import_save_from_path(const fs::path& src_file, const fs::path& game
 
     std::wstring ext = src_file.extension().wstring();
     for (auto& c : ext) c = (wchar_t)towlower(c);
+
+    // Stage the source file once to a private temp path and verify its SHA-256 so a concurrent
+    // swap on the user-selected path (TOCTOU) cannot alter the bytes actually imported.
+    fs::path staged = fs::temp_directory_path(ec)
+        / (L"audacity6_save_stage_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64()) + ext);
+    fs::copy_file(src_file, staged, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        msg = L"Failed to stage save file for verification.";
+        return false;
+    }
+    std::string staged_hash = compute_file_sha256_hex(staged);
+    if (staged_hash.empty()) {
+        fs::remove(staged, ec);
+        msg = L"Save import rejected: unable to hash staged file.";
+        return false;
+    }
+
     if (ext == L".zip") {
         std::string err;
-        if (!unpack_archive(src_file, save_dir, err)) {
+        bool ok = unpack_archive(staged, save_dir, err);
+        fs::remove(staged, ec);
+        if (!ok) {
             msg = L"Save ZIP import failed: " + utf8_to_wide(err);
             return false;
         }
-        msg = L"Imported save bundle " + src_file.filename().wstring() + L" (previous saves auto-backed up).";
+        msg = L"Imported save bundle " + src_file.filename().wstring() + L" (SHA-256 verified, previous saves auto-backed up).";
         return true;
     }
     fs::path dst = save_dir / src_file.filename();
-    fs::copy_file(src_file, dst, fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(staged, dst, fs::copy_options::overwrite_existing, ec);
+    fs::remove(staged, ec);
     if (ec) {
         msg = L"Failed to copy save file into save directory.";
         return false;
     }
-    msg = L"Imported save '" + src_file.filename().wstring() + L"' (previous saves auto-backed up).";
+    if (compute_file_sha256_hex(dst) != staged_hash) {
+        fs::remove(dst, ec);
+        msg = L"Save import rejected: copied file hash mismatch (rolled back).";
+        return false;
+    }
+    msg = L"Imported save '" + src_file.filename().wstring() + L"' (SHA-256 verified, previous saves auto-backed up).";
     return true;
 }
 

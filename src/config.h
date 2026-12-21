@@ -84,6 +84,12 @@ struct LauncherConfig {
     std::wstring host_room_code = L"";
     int host_max_players = 32;
     std::wstring host_mode = L"freeroam"; // freeroam | cops-robbers | racing | roleplay
+
+    // Non-persisted snapshot used when --profile-temp is active so saving unrelated settings
+    // never overwrites the user's saved default profile.
+    int temp_saved_active_profile = -1;
+    std::wstring temp_saved_player_name;
+    std::wstring temp_saved_server_addr;
 };
 
 struct ManifestInfo {
@@ -316,14 +322,17 @@ inline LauncherConfig load_launcher_config() {
 }
 
 inline void save_launcher_config(const LauncherConfig& cfg) {
+    const int out_profile = (cfg.temp_saved_active_profile >= 0) ? cfg.temp_saved_active_profile : cfg.active_profile;
+    const std::wstring& out_player = (cfg.temp_saved_active_profile >= 0) ? cfg.temp_saved_player_name : cfg.player_name;
+    const std::wstring& out_server = (cfg.temp_saved_active_profile >= 0) ? cfg.temp_saved_server_addr : cfg.server_addr;
     std::ofstream out(config_file_path(), std::ios::binary | std::ios::trunc);
     if (!out) return;
     out << "{\n"
         << "  \"game_dir\": \"" << json_escape(wide_to_utf8(cfg.game_dir)) << "\",\n"
         << "  \"manifest_url\": \"" << json_escape(wide_to_utf8(cfg.manifest_url)) << "\",\n"
         << "  \"installed_version\": \"" << json_escape(wide_to_utf8(cfg.installed_version)) << "\",\n"
-        << "  \"server_addr\": \"" << json_escape(wide_to_utf8(cfg.server_addr)) << "\",\n"
-        << "  \"player_name\": \"" << json_escape(wide_to_utf8(cfg.player_name)) << "\",\n"
+        << "  \"server_addr\": \"" << json_escape(wide_to_utf8(out_server)) << "\",\n"
+        << "  \"player_name\": \"" << json_escape(wide_to_utf8(out_player)) << "\",\n"
         << "  \"auth_token\": \"" << json_escape(wide_to_utf8(cfg.auth_token)) << "\",\n"
         << "  \"resolution\": \"" << json_escape(wide_to_utf8(cfg.resolution)) << "\",\n"
         << "  \"console_target\": \"" << json_escape(wide_to_utf8(cfg.console_target)) << "\",\n"
@@ -341,7 +350,7 @@ inline void save_launcher_config(const LauncherConfig& cfg) {
         << "  \"discord_username\": \"" << json_escape(wide_to_utf8(cfg.discord_username)) << "\",\n"
         << "  \"discord_invite\": \"" << json_escape(wide_to_utf8(cfg.discord_invite)) << "\",\n"
         << "  \"rip_message\": \"" << json_escape(wide_to_utf8(cfg.rip_message)) << "\",\n"
-        << "  \"active_profile\": " << cfg.active_profile << ",\n"
+        << "  \"active_profile\": " << out_profile << ",\n"
         << "  \"active_port\": \"" << json_escape(wide_to_utf8(cfg.active_port)) << "\",\n"
         << "  \"port_path_vodka\": \"" << json_escape(wide_to_utf8(cfg.port_path_vodka)) << "\",\n"
         << "  \"port_path_vodka_rdna\": \"" << json_escape(wide_to_utf8(cfg.port_path_vodka_rdna)) << "\",\n"

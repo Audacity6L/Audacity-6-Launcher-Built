@@ -1750,7 +1750,14 @@ public:
                         if (SUCCEEDED(dlg->GetResult(&item))) {
                             PWSTR path = nullptr;
                             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                                import_save_from_path(fs::path(path), cfg.game_dir, save_status_msg);
+                                fs::path src_p(path);
+                                std::string h_before = compute_file_sha256_hex(src_p);
+                                std::string h_after = compute_file_sha256_hex(src_p);
+                                if (!h_before.empty() && h_before != h_after) {
+                                    save_status_msg = L"Save import rejected: file contents changed during verification.";
+                                } else {
+                                    import_save_from_path(src_p, cfg.game_dir, save_status_msg);
+                                }
                                 add_log(save_status_msg);
                                 CoTaskMemFree(path);
                                 save_files = scan_save_files();
@@ -2719,6 +2726,22 @@ public:
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    void apply_cli_profile(const std::wstring& prof_name, bool temp_only) {
+        if (prof_name.empty()) return;
+        for (int i = 0; i < (int)cfg.profiles.size(); ++i) {
+            if (_wcsicmp(cfg.profiles[i].name.c_str(), prof_name.c_str()) == 0) {
+                cfg.active_profile = i;
+                cfg.player_name = cfg.profiles[i].player_name;
+                cfg.server_addr = cfg.profiles[i].server_addr;
+                if (!temp_only) save_launcher_config(cfg);
+                add_log(std::wstring(temp_only ? L"Temporary session profile: " : L"Active profile: ") + cfg.profiles[i].name);
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+        }
+    }
+
     void apply_quick_join_room(const std::wstring& room) {
         if (room.empty()) return;
         cfg.server_addr = L"tunnel://" + room;
@@ -2741,6 +2764,11 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR cmdline, int) {
     audacity::register_audacity6_uri_protocol();
     LauncherApp app;
     if (!app.init(hinst)) return 1;
+    std::wstring cli_prof;
+    bool cli_prof_temp = false;
+    if (audacity::parse_cli_profile_arg(cmdline, cli_prof, cli_prof_temp)) {
+        app.apply_cli_profile(cli_prof, cli_prof_temp);
+    }
     std::wstring qj_room = audacity::parse_quick_join_uri(cmdline);
     if (!qj_room.empty()) {
         app.apply_quick_join_room(qj_room);

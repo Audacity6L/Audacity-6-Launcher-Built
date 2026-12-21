@@ -45,12 +45,27 @@ inline VerifyResult verify_installation(const fs::path& dir) {
     };
 
     bool has_launcher = has(L"console_audacity6.bat") || has(L"Audacity6.exe");
-    bool has_hook     = has(L"mods\\AudacityHook.dll");
+    bool has_hook     = has(L"mods\\AudacityHook.dll") || has(L"mods\\ViceHook.dll");
     bool has_mp_asi   = has(L"mods\\multiplayer.asi");
     bool has_mp_cfg   = has(L"mods\\multiplayer.toml");
     bool has_server   = has(L"Audacity6\\target\\debug\\audacity6-server.exe")
                      || has(L"Audacity6\\target\\release\\audacity6-server.exe")
                      || has(L"Start_MultiplayerServer.bat");
+
+    // Warn when any .asi mod exists in mods\ without an active AudacityHook.dll / ViceHook.dll host
+    bool any_asi_without_hook = false;
+    if (!has_hook) {
+        std::error_code ec;
+        fs::path mdir = dir / L"mods";
+        if (fs::exists(mdir, ec) && fs::is_directory(mdir, ec)) {
+            for (const auto& ent : fs::directory_iterator(mdir, ec)) {
+                if (!ent.is_regular_file(ec)) continue;
+                std::wstring ext = ent.path().extension().wstring();
+                for (auto& ch : ext) ch = (wchar_t)towlower(ch);
+                if (ext == L".asi") { any_asi_without_hook = true; break; }
+            }
+        }
+    }
 
     res.items = {
         { L"Audacity6 Launcher Script", L"console_audacity6.bat",       has_launcher, true  },
@@ -72,6 +87,9 @@ inline VerifyResult verify_installation(const fs::path& dir) {
     res.total = req_total;
     res.ready_to_play = (req_total > 0 && req_ok == req_total);
     res.server_available = has_server;
+    if (any_asi_without_hook) {
+        res.items.push_back({ L"WARN: .asi mods present without AudacityHook.dll / ViceHook.dll", L"mods\\AudacityHook.dll", false, true });
+    }
     return res;
 }
 
@@ -431,6 +449,62 @@ inline std::wstring parse_quick_join_uri(const wchar_t* cmdline) {
         }
     }
     return (room.size() >= 4) ? room : L"";
+}
+
+// Parses `--profile <name>` or `--profile-temp <name>` from command line.
+inline bool parse_cli_profile_arg(const wchar_t* cmdline, std::wstring& out_name, bool& out_temp) {
+    out_name.clear();
+    out_temp = false;
+    if (!cmdline || !cmdline[0]) return false;
+    std::wstring s(cmdline);
+    size_t pos = s.find(L"--profile-temp");
+    size_t flag_len = 14;
+    if (pos != std::wstring::npos) {
+        out_temp = true;
+    } else {
+        pos = s.find(L"--profile");
+        flag_len = 9;
+    }
+    if (pos == std::wstring::npos) return false;
+    size_t i = pos + flag_len;
+    while (i < s.size() && (s[i] == L' ' || s[i] == L'=')) ++i;
+    if (i >= s.size()) return false;
+    if (s[i] == L'"') {
+        size_t end = s.find(L'"', i + 1);
+        out_name = (end != std::wstring::npos) ? s.substr(i + 1, end - i - 1) : s.substr(i + 1);
+    } else {
+        size_t end = s.find(L' ', i);
+        out_name = (end != std::wstring::npos) ? s.substr(i, end - i) : s.substr(i);
+    }
+    return !out_name.empty();
+}
+
+// Redacts non-loopback IPv4 and IPv6 addresses before copying diagnostics/logs to clipboard.
+inline std::wstring redact_ips_in_text(const std::wstring& in) {
+    std::wstring out;
+    out.reserve(in.size());
+    size_t n = in.size();
+    for (size_t i = 0; i < n; ) {
+        if (in[i] == L'[') {
+            size_t rb = in.find(L']', i + 1);
+            if (rb != std::wstring::npos && rb > i + 2) {
+                std::wstring inner = in.substr(i + 1, rb - i - 1);
+                if (inner.find(L':') != std::wstring::npos && inner != L"::1" && inner != L"::") {
+                    bool hex_ok = true;
+                    for (wchar_t c : inner) {
+                        if (!(iswxdigit(c) || c == L':' || c == L'.' || c == L'%')) { hex_ok = false; break; }
+                    }
+                    if (hex_ok) {
+                        out += L"[<ip>]";
+                        i = rb + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push_back(in[i++]);
+    }
+    return out;
 }
 
 class ProcessController {

@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 
 namespace audacity {
 
-inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.5";
+inline constexpr const wchar_t* LAUNCHER_VERSION = L"v1.0.6";
 inline constexpr const wchar_t* OFFICIAL_MANIFEST_URL = L"https://audacity-bot.auda6.workers.dev/manifest.json";
 
 inline bool is_custom_manifest_url(const std::wstring& url) {
@@ -83,6 +83,7 @@ struct LauncherConfig {
     std::wstring host_server_name = L"My Audacity6 Server";
     std::wstring host_room_code = L"";
     int host_max_players = 32;
+    std::wstring host_mode = L"freeroam"; // freeroam | cops-robbers | racing | roleplay
 };
 
 struct ManifestInfo {
@@ -281,6 +282,11 @@ inline LauncherConfig load_launcher_config() {
     cfg.sync_mod_api_on_launch = json_get_bool(raw, "sync_mod_api_on_launch", true);
     load_w("host_server_name", cfg.host_server_name);
     load_w("host_room_code", cfg.host_room_code);
+    load_w("host_mode", cfg.host_mode);
+    if (cfg.host_mode != L"freeroam" && cfg.host_mode != L"cops-robbers" &&
+        cfg.host_mode != L"racing" && cfg.host_mode != L"roleplay") {
+        cfg.host_mode = L"freeroam";
+    }
     cfg.host_max_players = json_get_int(raw, "host_max_players", 32);
     if (cfg.host_max_players != 8 && cfg.host_max_players != 16 && cfg.host_max_players != 32 && cfg.host_max_players != 64) {
         cfg.host_max_players = 32;
@@ -348,6 +354,7 @@ inline void save_launcher_config(const LauncherConfig& cfg) {
         << "  \"sync_mod_api_on_launch\": " << (cfg.sync_mod_api_on_launch ? "true" : "false") << ",\n"
         << "  \"host_server_name\": \"" << json_escape(wide_to_utf8(cfg.host_server_name)) << "\",\n"
         << "  \"host_room_code\": \"" << json_escape(wide_to_utf8(cfg.host_room_code)) << "\",\n"
+        << "  \"host_mode\": \"" << json_escape(wide_to_utf8(cfg.host_mode)) << "\",\n"
         << "  \"host_max_players\": " << cfg.host_max_players << "\n"
         << "}\n";
 }

@@ -507,4 +507,63 @@ inline bool install_portwatch_server_mod(
     return true;
 }
 
+// Auto-downloads any missing SHA-256 verified PortWatch mods required by a VERIFIED server before joining.
+inline int auto_sync_verified_server_mods(
+    const LiveServerEntry& srv,
+    const fs::path& game_dir,
+    const std::function<void(const std::wstring&)>& log_cb
+) {
+    if (srv.trust != L"verified" || srv.mods_summary.empty() || game_dir.empty()) return 0;
+
+    // Parse comma-separated required mod names from the server listing
+    std::vector<std::wstring> needed;
+    std::wstringstream ss(srv.mods_summary);
+    std::wstring tok;
+    while (std::getline(ss, tok, L',')) {
+        size_t a = tok.find_first_not_of(L" \t");
+        size_t b = tok.find_last_not_of(L" \t");
+        if (a != std::wstring::npos && b != std::wstring::npos) {
+            needed.push_back(tok.substr(a, b - a + 1));
+        }
+    }
+    if (needed.empty()) return 0;
+
+    auto local_mods = scan_and_verify_server_mods(game_dir);
+    std::vector<std::wstring> missing;
+    for (const auto& req : needed) {
+        bool found = false;
+        for (const auto& lm : local_mods) {
+            if (lm.verified && _wcsicmp(lm.display_name.c_str(), req.c_str()) == 0) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) missing.push_back(req);
+    }
+    if (missing.empty()) return 0;
+
+    if (log_cb) log_cb(L"Server requires " + std::to_wstring(missing.size()) + L" verified PortWatch mod(s); auto-syncing...");
+    std::vector<PortWatchMod> catalog;
+    std::wstring err;
+    if (!fetch_portwatch_mods(catalog, err)) {
+        if (log_cb) log_cb(L"PortWatch catalog fetch skipped: " + err);
+        return 0;
+    }
+
+    int installed = 0;
+    for (const auto& req : missing) {
+        for (const auto& pm : catalog) {
+            if (_wcsicmp(pm.name.c_str(), req.c_str()) == 0 || _wcsicmp(pm.id.c_str(), req.c_str()) == 0) {
+                std::wstring imsg;
+                if (install_portwatch_server_mod(pm, game_dir, log_cb, imsg)) {
+                    ++installed;
+                }
+                if (log_cb && !imsg.empty()) log_cb(imsg);
+                break;
+            }
+        }
+    }
+    return installed;
+}
+
 } // namespace audacity

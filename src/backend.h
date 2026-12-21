@@ -381,6 +381,58 @@ inline bool install_downloaded_bundle(
     return true;
 }
 
+inline std::wstring sanitize_cli_arg(const std::wstring& raw, size_t max_len = 64) {
+    std::wstring out;
+    out.reserve(raw.size() < max_len ? raw.size() : max_len);
+    for (wchar_t c : raw) {
+        if (out.size() >= max_len) break;
+        if (c == L'"' || c == L'`' || c == L'\r' || c == L'\n' || c < 0x20) continue;
+        out.push_back(c);
+    }
+    return out;
+}
+
+// Registers HKCU\Software\Classes\audacity6 URI handler (no UAC needed) for audacity6://join/<ROOM> links.
+inline void register_audacity6_uri_protocol() {
+    wchar_t exe_path[MAX_PATH] = {};
+    if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) == 0) return;
+
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\audacity6", 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+        const wchar_t* desc = L"URL:Audacity6 Quick-Join Protocol";
+        RegSetValueExW(hKey, nullptr, 0, REG_SZ, (const BYTE*)desc, (DWORD)((wcslen(desc) + 1) * sizeof(wchar_t)));
+        const wchar_t* empty = L"";
+        RegSetValueExW(hKey, L"URL Protocol", 0, REG_SZ, (const BYTE*)empty, sizeof(wchar_t));
+        RegCloseKey(hKey);
+    }
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\audacity6\\shell\\open\\command", 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+        std::wstring cmd = std::wstring(L"\"") + exe_path + L"\" \"%1\"";
+        RegSetValueExW(hKey, nullptr, 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(hKey);
+    }
+}
+
+// Parses `audacity6://join/<ROOM>` from command line and returns sanitized uppercase room code.
+inline std::wstring parse_quick_join_uri(const wchar_t* cmdline) {
+    if (!cmdline || !cmdline[0]) return L"";
+    std::wstring s(cmdline);
+    std::wstring low = s;
+    for (auto& ch : low) ch = (wchar_t)towlower(ch);
+    size_t pos = low.find(L"audacity6://join/");
+    if (pos == std::wstring::npos) return L"";
+    std::wstring rest = s.substr(pos + 17);
+    std::wstring room;
+    for (wchar_t c : rest) {
+        if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'-') {
+            room.push_back((wchar_t)towupper(c));
+            if (room.size() >= 20) break;
+        } else {
+            break;
+        }
+    }
+    return (room.size() >= 4) ? room : L"";
+}
+
 class ProcessController {
 public:
     ~ProcessController() {
@@ -406,7 +458,8 @@ public:
         int max_players = 32,
         const std::wstring& room_code = L"",
         const std::wstring& trust = L"verified",
-        const std::wstring& mods_csv = L""
+        const std::wstring& mods_csv = L"",
+        const std::wstring& mode = L"freeroam"
     ) {
         if (is_server_running()) {
             msg = L"Multiplayer server is already running.";
@@ -417,12 +470,18 @@ public:
         fs::path direct_root = game_dir / L"audacity6-server.exe";
         fs::path bat = game_dir / L"Start_MultiplayerServer.bat";
 
+        std::wstring safe_name = sanitize_cli_arg(server_name, 48);
+        std::wstring safe_room = sanitize_cli_arg(room_code, 20);
+        std::wstring safe_mods = sanitize_cli_arg(mods_csv, 200);
+        std::wstring safe_mode = (mode == L"cops-robbers" || mode == L"racing" || mode == L"roleplay") ? mode : L"freeroam";
+
         std::wstring args;
-        if (!server_name.empty()) args += L" --name \"" + server_name + L"\"";
+        if (!safe_name.empty()) args += L" --name \"" + safe_name + L"\"";
         if (max_players > 0) args += L" --max-players " + std::to_wstring(max_players);
-        if (!room_code.empty()) args += L" --room \"" + room_code + L"\"";
+        if (!safe_room.empty()) args += L" --room \"" + safe_room + L"\"";
         args += L" --trust " + (trust == L"community" ? std::wstring(L"community") : std::wstring(L"verified"));
-        if (!mods_csv.empty()) args += L" --mods \"" + mods_csv + L"\"";
+        args += L" --mode " + safe_mode;
+        if (!safe_mods.empty()) args += L" --mods \"" + safe_mods + L"\"";
 
         std::wstring cmd;
         fs::path cwd = game_dir;

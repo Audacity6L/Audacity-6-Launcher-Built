@@ -88,6 +88,10 @@ enum class BtnId {
     HostMax16,
     HostMax32,
     HostMax64,
+    HostModeFreeroam,
+    HostModeCops,
+    HostModeRacing,
+    HostModeRP,
     SrvModCard0,
     SrvModCard1,
     SrvModCard2,
@@ -813,11 +817,16 @@ public:
                 }
                 buttons.push_back({ BtnId::MpJoinSelected, { 882, 166, 996, 202 }, L"Join Selected", L"", BtnStyle::PrimaryAccent, mp_ready && has_sel, false });
             } else if (mp_view == 1) {
-                // Easy Server Creator controls
-                buttons.push_back({ BtnId::HostMax8,  { 264, 250, 326, 282 }, L"8",  L"", BtnStyle::PillToggle, true, cfg.host_max_players == 8 });
-                buttons.push_back({ BtnId::HostMax16, { 334, 250, 396, 282 }, L"16", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 16 });
-                buttons.push_back({ BtnId::HostMax32, { 404, 250, 466, 282 }, L"32", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 32 });
-                buttons.push_back({ BtnId::HostMax64, { 474, 250, 536, 282 }, L"64", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 64 });
+                // Easy Server Creator controls (Slots + 1-Click Mode Presets)
+                buttons.push_back({ BtnId::HostMax8,  { 264, 250, 314, 282 }, L"8",  L"", BtnStyle::PillToggle, true, cfg.host_max_players == 8 });
+                buttons.push_back({ BtnId::HostMax16, { 320, 250, 370, 282 }, L"16", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 16 });
+                buttons.push_back({ BtnId::HostMax32, { 376, 250, 426, 282 }, L"32", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 32 });
+                buttons.push_back({ BtnId::HostMax64, { 432, 250, 482, 282 }, L"64", L"", BtnStyle::PillToggle, true, cfg.host_max_players == 64 });
+
+                buttons.push_back({ BtnId::HostModeFreeroam, { 504, 250, 616, 282 }, L"Freeroam",     L"", BtnStyle::PillToggle, true, cfg.host_mode == L"freeroam" });
+                buttons.push_back({ BtnId::HostModeCops,     { 622, 250, 766, 282 }, L"Cops & Robbers", L"", BtnStyle::PillToggle, true, cfg.host_mode == L"cops-robbers" });
+                buttons.push_back({ BtnId::HostModeRacing,   { 772, 250, 878, 282 }, L"Racing",       L"", BtnStyle::PillToggle, true, cfg.host_mode == L"racing" });
+                buttons.push_back({ BtnId::HostModeRP,       { 884, 250, 996, 282 }, L"Roleplay",     L"", BtnStyle::PillToggle, true, cfg.host_mode == L"roleplay" });
 
                 buttons.push_back({ BtnId::HostServer, { 264, 316, 584, 362 },
                     hosting ? L"Server Running (Live Tunnel Active)" : L"Create & Start Server (Tunnel)",
@@ -1315,21 +1324,31 @@ public:
                 InvalidateRect(hwnd, nullptr, FALSE);
                 break;
             case BtnId::MpJoinSelected: {
-                std::wstring target_addr;
-                std::wstring sname;
+                LiveServerEntry chosen;
+                bool has_chosen = false;
                 {
                     std::lock_guard<std::mutex> lk(state_mu);
                     if (selected_server >= 0 && selected_server < (int)live_servers.size()) {
-                        target_addr = L"tunnel://" + live_servers[selected_server].room;
-                        sname = live_servers[selected_server].server_name;
+                        chosen = live_servers[selected_server];
+                        has_chosen = true;
                     }
                 }
-                if (!target_addr.empty()) {
+                if (has_chosen && !chosen.room.empty()) {
+                    std::wstring target_addr = L"tunnel://" + chosen.room;
                     cfg.server_addr = target_addr;
                     if (edit_server) SetWindowTextW(edit_server, target_addr.c_str());
                     save_launcher_config(cfg);
+                    // Auto-download missing PortWatch SHA-256 verified mods if joining a VERIFIED server
+                    if (chosen.trust == L"verified" && !chosen.mods_summary.empty()) {
+                        int synced = auto_sync_verified_server_mods(chosen, cfg.game_dir, [&](const std::wstring& l) {
+                            add_log(l);
+                        });
+                        if (synced > 0) {
+                            add_log(L"Auto-installed " + std::to_wstring(synced) + L" verified server mod(s).");
+                        }
+                    }
                     write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, true);
-                    add_log(L"Joining '" + sname + L"' (" + target_addr + L")...");
+                    add_log(L"Joining '" + chosen.server_name + L"' (" + target_addr + L")...");
                     procs.launch_game(cfg.game_dir, cfg, msg);
                     add_log(msg);
                 }
@@ -1339,6 +1358,10 @@ public:
             case BtnId::HostMax16: cfg.host_max_players = 16; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::HostMax32: cfg.host_max_players = 32; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::HostMax64: cfg.host_max_players = 64; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostModeFreeroam: cfg.host_mode = L"freeroam";     save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostModeCops:     cfg.host_mode = L"cops-robbers"; save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostModeRacing:   cfg.host_mode = L"racing";       save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
+            case BtnId::HostModeRP:       cfg.host_mode = L"roleplay";     save_launcher_config(cfg); rebuild_buttons(); InvalidateRect(hwnd, nullptr, FALSE); break;
             case BtnId::SrvModCard0: case BtnId::SrvModCard1: case BtnId::SrvModCard2: case BtnId::SrvModCard3:
                 selected_srv_mod = (int)id - (int)BtnId::SrvModCard0;
                 rebuild_buttons();
@@ -1559,7 +1582,8 @@ public:
                     cfg.host_max_players,
                     cfg.host_room_code,
                     verified ? L"verified" : L"community",
-                    mods_csv
+                    mods_csv,
+                    cfg.host_mode
                 );
                 add_log(msg);
                 refresh_verification();
@@ -2692,12 +2716,32 @@ public:
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    void apply_quick_join_room(const std::wstring& room) {
+        if (room.empty()) return;
+        cfg.server_addr = L"tunnel://" + room;
+        if (edit_server) SetWindowTextW(edit_server, cfg.server_addr.c_str());
+        save_launcher_config(cfg);
+        if (!cfg.game_dir.empty()) {
+            write_multiplayer_toml(cfg.game_dir, cfg.server_addr, cfg.player_name, cfg.auth_token, true);
+        }
+        active_tab = Tab::Multiplayer;
+        mp_view = 0;
+        add_log(L"Quick-Join URI received: " + cfg.server_addr + L" (ready to launch!)");
+        if (edit_server) ShowWindow(edit_server, SW_SHOW);
+        rebuild_buttons();
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
 };
 
-int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR cmdline, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    audacity::register_audacity6_uri_protocol();
     LauncherApp app;
     if (!app.init(hinst)) return 1;
+    std::wstring qj_room = audacity::parse_quick_join_uri(cmdline);
+    if (!qj_room.empty()) {
+        app.apply_quick_join_room(qj_room);
+    }
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {

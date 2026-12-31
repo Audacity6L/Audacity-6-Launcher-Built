@@ -45,5 +45,21 @@
   "sub_install": "Select your target directory, verify required Audacity6 files, or pull updates from a remote manifest.",
   "hdr_profiles": "Profiles",
   "hdr_mp": "Multiplayer",
-  "hdr_console": "Console"
+  "hdr_console": "Console",
+  "am_title": "AmericasM servers",
+  "am_sub": "Public servers of AmericasM, a separate multiplayer for GTA VI. Join opens AmericasM, which starts the game with its own runner and settings, not this launcher's.",
+  "am_search": "SEARCH",
+  "am_refresh": "Refresh",
+  "am_join": "Join",
+  "am_get": "Get AmericasM",
+  "am_loading": "Loading servers...",
+  "am_offline": "Can't reach americasm.tech",
+  "am_answer": "americasm.tech sent an answer that is not a server list",
+  "am_try_again": "Check your connection, then click Refresh.",
+  "am_empty": "No public servers online right now",
+  "am_no_match": "No server matches your search",
+  "am_players": "players",
+  "am_whitelist": "Whitelist",
+  "am_full": "Full",
+  "am_missing": "AmericasM isn't installed on this PC. The button above opens americasm.tech in your browser."
 }

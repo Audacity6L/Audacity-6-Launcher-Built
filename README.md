@@ -14,6 +14,7 @@ A lightweight, native **C++20 / Direct2D / WinHTTP** multi-port Windows launcher
 - **Profiles & Hardware Settings:** Switch between Singleplayer, Multiplayer RP, and Low-VRAM Safe profiles; configure resolution (`1600x900` / `1920x1080` / `2560x1440` / `3440x1440`), FPS cap, console target (`Profile S` / `Profile X`), FSR 3 FrameGen, F3 Performance HUD, 1-minute gameplay screenshots, Shader Pre-Warming, and Logo Position.
 - **Automatic Update Node Sync & Custom Forks:** Connects to the official Audacity6 Update Node on startup, displays release notes, and downloads/installs updates via **BitTorrent (`aria2c`)** or built-in **HTTPS ZIP** fallback. Point to any custom `manifest.json` in the **Install** tab (non-official nodes display a top security warning banner).
 - **Discord OAuth2 Verification Gate:** Links your Verified Discord account via browser OAuth2 for Online Multiplayer without storing any bot tokens or client secrets in the launcher binary.
+- **AmericasM Servers:** Browse and search the public servers of [AmericasM](https://americasm.tech), a separate multiplayer program, and join one with the AmericasM installed on your PC. The launcher does not bundle or download AmericasM.
 - **Multi-Language Support (10 Built-In + Community Locales):** Built-in support for **English, Finnish (`fi`), Arabic (`ar`), German (`de`), Spanish (`es`), French (`fr`), Turkish (`tr`), Polish (`pl`), Russian (`ru`), and Portuguese (`pt`)**. Add any language by placing `locales/<code>.json` next to `AudacityLauncher.exe`.
 
 ---

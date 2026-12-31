@@ -1,3 +1,4 @@
+#include "americasm.h"
 #include "backend.h"
 #include "config.h"
 #include "i18n.h"
@@ -34,11 +35,13 @@ constexpr int ID_EDIT_SERVER    = 1002;
 constexpr int ID_EDIT_NAME      = 1003;
 constexpr int ID_EDIT_HOST_NAME = 1004;
 constexpr int ID_EDIT_HOST_ROOM = 1005;
+constexpr int ID_EDIT_AM_SEARCH = 1006;
 
 enum class Tab {
     Play,
     Ports,
     Multiplayer,
+    AmericasM,
     Settings,
     Profiles,
     Saves,
@@ -51,6 +54,7 @@ enum class BtnId {
     TabPlay,
     TabPorts,
     TabMultiplayer,
+    TabAmericasM,
     TabSettings,
     TabProfiles,
     TabSaves,
@@ -84,6 +88,15 @@ enum class BtnId {
     MpSrvCard3,
     MpSrvPrevPage,
     MpSrvNextPage,
+    AmRefresh,
+    AmJoin,
+    AmGet,
+    AmCard0,
+    AmCard1,
+    AmCard2,
+    AmCard3,
+    AmPrevPage,
+    AmNextPage,
     HostMax8,
     HostMax16,
     HostMax32,
@@ -217,6 +230,7 @@ public:
     HWND edit_name = nullptr;
     HWND edit_host_name = nullptr;
     HWND edit_host_room = nullptr;
+    HWND edit_am_search = nullptr;
     HFONT edit_font = nullptr;
     HBRUSH edit_bg_brush = nullptr;
 
@@ -279,6 +293,14 @@ public:
     std::vector<PortWatchMod> pw_mods;
     int selected_pw_mod = 0;
     std::wstring pw_status_msg;
+    // AmericasM servers page state (UI thread only, except am_incoming)
+    AmericasmList am_list;
+    std::vector<int> am_shown; // Indices into am_list.servers that match the search
+    std::wstring am_selected;  // Server id
+    int am_page = 0;
+    bool am_loading = false;
+    bool am_installed = false;
+    AmericasmList am_incoming; // Written by the worker, guarded by state_mu
     std::mutex state_mu;
     std::deque<std::wstring> logs;
 
@@ -370,11 +392,17 @@ public:
             WS_CHILD | ES_AUTOHSCROLL,
             274, 488, 514, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_MANIFEST, hinst, nullptr);
 
+        edit_am_search = CreateWindowExW(0, L"EDIT", L"",
+            WS_CHILD | ES_AUTOHSCROLL,
+            274, 150, 336, 22, hwnd, (HMENU)(INT_PTR)ID_EDIT_AM_SEARCH, hinst, nullptr);
+        SendMessageW(edit_am_search, EM_SETLIMITTEXT, 80, 0);
+
         SendMessageW(edit_server, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_name, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_host_name, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_host_room, WM_SETFONT, (WPARAM)edit_font, TRUE);
         SendMessageW(edit_manifest, WM_SETFONT, (WPARAM)edit_font, TRUE);
+        SendMessageW(edit_am_search, WM_SETFONT, (WPARAM)edit_font, TRUE);
 
         refresh_verification();
         sync_tab_controls();
@@ -505,6 +533,75 @@ public:
         ShowWindow(edit_host_name, (!hide_all && active_tab == Tab::Multiplayer && mp_view == 1) ? SW_SHOW : SW_HIDE);
         ShowWindow(edit_host_room, (!hide_all && active_tab == Tab::Multiplayer && mp_view == 1) ? SW_SHOW : SW_HIDE);
         ShowWindow(edit_manifest,  (!hide_all && active_tab == Tab::Install) ? SW_SHOW : SW_HIDE);
+        ShowWindow(edit_am_search, (!hide_all && active_tab == Tab::AmericasM) ? SW_SHOW : SW_HIDE);
+    }
+
+    void refresh_americasm_async() {
+        if (am_loading) return;
+        am_loading = true;
+        std::thread([this]() {
+            AmericasmList list = fetch_americasm_servers();
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                am_incoming = std::move(list);
+            }
+            if (hwnd) PostMessageW(hwnd, WM_APP_REFRESH, 1, 0);
+        }).detach();
+    }
+
+    // Takes over a list the worker has finished, applies the search and keeps the selection valid.
+    void update_americasm_view() {
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            if (am_incoming.state != AmericasmState::None) {
+                am_list = std::move(am_incoming);
+                am_incoming = {};
+                am_loading = false;
+            }
+        }
+        am_installed = is_americasm_installed();
+
+        const std::wstring search = clean_server_text(read_edit(edit_am_search), 80);
+        am_shown.clear();
+        bool still_there = false;
+        for (int i = 0; i < (int)am_list.servers.size(); ++i) {
+            if (!americasm_server_matches(am_list.servers[i], search)) continue;
+            am_shown.push_back(i);
+            still_there = still_there || am_list.servers[i].id == am_selected;
+        }
+        if (!still_there) am_selected = am_shown.empty() ? L"" : am_list.servers[am_shown[0]].id;
+        am_page = am_shown.empty() ? 0 : std::clamp(am_page, 0, ((int)am_shown.size() - 1) / 4);
+    }
+
+    const AmericasmServer* selected_americasm_server() const {
+        for (int i : am_shown) {
+            if (am_list.servers[i].id == am_selected) return &am_list.servers[i];
+        }
+        return nullptr;
+    }
+
+    // A sentence that mixes Arabic with Latin names keeps its word order only inside a right-to-left embedding.
+    std::wstring tr_sentence(const char* key) const {
+        return i18n.is_rtl() ? L"\u202B" + i18n.tr(key) + L"\u202C" : i18n.tr(key);
+    }
+
+    std::wstring americasm_players(const AmericasmServer& s) const {
+        std::wstring out = std::to_wstring(s.players) + L"/" + std::to_wstring(s.max_players) + L" " + i18n.tr("am_players");
+        if (s.full()) out += L"  |  " + i18n.tr("am_full");
+        if (s.whitelisted) out += L"  |  " + i18n.tr("am_whitelist");
+        return out;
+    }
+
+    void join_americasm_server() {
+        const AmericasmServer* s = selected_americasm_server();
+        const std::wstring link = s ? americasm_link(s->id) : L"";
+        if (link.empty()) return;
+        if (is_game_process_running()) {
+            add_log(L"Close the running game first, then join with AmericasM.");
+            return;
+        }
+        HINSTANCE r = ShellExecuteW(nullptr, L"open", link.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        add_log((INT_PTR)r > 32 ? (L"Opening AmericasM for '" + s->name + L"'...") : L"Could not open AmericasM.");
     }
 
     void refresh_live_servers_async() {
@@ -693,11 +790,12 @@ public:
         buttons.push_back({ BtnId::TabPlay,        { 14, 92,  SIDEBAR_W - 14, 128 }, i18n.tr("nav_play"),     L"", BtnStyle::NavItem, true, active_tab == Tab::Play });
         buttons.push_back({ BtnId::TabPorts,       { 14, 132, SIDEBAR_W - 14, 168 }, i18n.tr("nav_ports"),    L"", BtnStyle::NavItem, true, active_tab == Tab::Ports });
         buttons.push_back({ BtnId::TabMultiplayer, { 14, 172, SIDEBAR_W - 14, 208 }, i18n.tr("nav_mp"),       L"", BtnStyle::NavItem, true, active_tab == Tab::Multiplayer });
-        buttons.push_back({ BtnId::TabSettings,    { 14, 212, SIDEBAR_W - 14, 248 }, i18n.tr("nav_settings"), L"", BtnStyle::NavItem, true, active_tab == Tab::Settings });
-        buttons.push_back({ BtnId::TabProfiles,    { 14, 252, SIDEBAR_W - 14, 288 }, i18n.tr("nav_profiles"), L"", BtnStyle::NavItem, true, active_tab == Tab::Profiles });
-        buttons.push_back({ BtnId::TabSaves,       { 14, 292, SIDEBAR_W - 14, 328 }, L"Saves",                L"", BtnStyle::NavItem, true, active_tab == Tab::Saves });
-        buttons.push_back({ BtnId::TabInstall,     { 14, 332, SIDEBAR_W - 14, 368 }, i18n.tr("nav_install"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Install });
-        buttons.push_back({ BtnId::TabLogs,        { 14, 372, SIDEBAR_W - 14, 408 }, i18n.tr("nav_console"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Logs });
+        buttons.push_back({ BtnId::TabAmericasM,   { 14, 212, SIDEBAR_W - 14, 248 }, L"AmericasM",            L"", BtnStyle::NavItem, true, active_tab == Tab::AmericasM });
+        buttons.push_back({ BtnId::TabSettings,    { 14, 252, SIDEBAR_W - 14, 288 }, i18n.tr("nav_settings"), L"", BtnStyle::NavItem, true, active_tab == Tab::Settings });
+        buttons.push_back({ BtnId::TabProfiles,    { 14, 292, SIDEBAR_W - 14, 328 }, i18n.tr("nav_profiles"), L"", BtnStyle::NavItem, true, active_tab == Tab::Profiles });
+        buttons.push_back({ BtnId::TabSaves,       { 14, 332, SIDEBAR_W - 14, 368 }, L"Saves",                L"", BtnStyle::NavItem, true, active_tab == Tab::Saves });
+        buttons.push_back({ BtnId::TabInstall,     { 14, 372, SIDEBAR_W - 14, 408 }, i18n.tr("nav_install"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Install });
+        buttons.push_back({ BtnId::TabLogs,        { 14, 412, SIDEBAR_W - 14, 448 }, i18n.tr("nav_console"),  L"", BtnStyle::NavItem, true, active_tab == Tab::Logs });
 
         // Persistent Bottom Launch Bar (across all tabs!)
         buttons.push_back({ BtnId::LaunchPrimary, { 846, BOTTOM_BAR_Y + 15, 1004, BOTTOM_BAR_Y + 61 },
@@ -859,6 +957,27 @@ public:
                 buttons.push_back({ BtnId::PwModPrev,    { 654, 434, 738, 466 }, L"< Prev", L"", BtnStyle::SecondaryDark, has_pw && !busy.load(), false });
                 buttons.push_back({ BtnId::PwModNext,    { 746, 434, 830, 466 }, L"Next >", L"", BtnStyle::SecondaryDark, has_pw && !busy.load(), false });
                 buttons.push_back({ BtnId::PwModInstall, { 654, 476, 978, 514 }, busy.load() ? L"Downloading & Verifying..." : L"Install Verified Mod (SHA-256)", L"", BtnStyle::PrimaryAccent, has_pw && !busy.load(), false });
+            }
+        } else if (active_tab == Tab::AmericasM) {
+            update_americasm_view();
+            buttons.push_back({ BtnId::AmRefresh, { 636, 142, 806, 178 }, i18n.tr("am_refresh"), L"", BtnStyle::SecondaryDark, !am_loading, false });
+            if (am_installed) {
+                buttons.push_back({ BtnId::AmJoin, { 816, 142, 996, 178 }, i18n.tr("am_join"), L"", BtnStyle::PrimaryAccent, selected_americasm_server() != nullptr, false });
+            } else {
+                buttons.push_back({ BtnId::AmGet, { 816, 142, 996, 178 }, tr_sentence("am_get"), L"", BtnStyle::PrimaryAccent, true, false });
+            }
+            static const BtnId kAmIds[4] = { BtnId::AmCard0, BtnId::AmCard1, BtnId::AmCard2, BtnId::AmCard3 };
+            float ay = 190.0f;
+            for (int i = 0; i < 4 && am_page * 4 + i < (int)am_shown.size(); ++i) {
+                const auto& s = am_list.servers[am_shown[am_page * 4 + i]];
+                std::wstring sub = americasm_players(s) + (s.tags.empty() ? L"" : L"  |  " + s.tags);
+                buttons.push_back({ kAmIds[i], { 264, ay, 620, ay + 72 }, fit_line(s.name, tf_h2, 262), fit_line(sub, tf_muted, 326),
+                    BtnStyle::PortCard, true, s.id == am_selected, !s.full() && !s.whitelisted });
+                ay += 80.0f;
+            }
+            if (am_shown.size() > 4) {
+                buttons.push_back({ BtnId::AmPrevPage, { 264, 514, 344, 544 }, L"<", L"", BtnStyle::SecondaryDark, am_page > 0, false });
+                buttons.push_back({ BtnId::AmNextPage, { 540, 514, 620, 544 }, L">", L"", BtnStyle::SecondaryDark, (am_page + 1) * 4 < (int)am_shown.size(), false });
             }
         } else if (active_tab == Tab::Settings) {
             // Row 1: Resolution pills (incl. 3440x1440 Ultrawide)
@@ -1278,6 +1397,30 @@ public:
                 switch_tab(Tab::Multiplayer);
                 refresh_live_servers_async();
                 break;
+            case BtnId::TabAmericasM:
+                // The list is asked for only here and on Refresh; one younger than a minute is shown again.
+                if (am_list.state != AmericasmState::Ok || GetTickCount64() - am_list.fetched_at > 60000) refresh_americasm_async();
+                switch_tab(Tab::AmericasM);
+                break;
+            case BtnId::AmRefresh:
+                refresh_americasm_async();
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::AmCard0: case BtnId::AmCard1: case BtnId::AmCard2: case BtnId::AmCard3: {
+                size_t idx = (size_t)am_page * 4 + ((int)id - (int)BtnId::AmCard0);
+                if (idx < am_shown.size()) am_selected = am_list.servers[am_shown[idx]].id;
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+            case BtnId::AmPrevPage: case BtnId::AmNextPage:
+                am_page += id == BtnId::AmNextPage ? 1 : -1;
+                rebuild_buttons();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            case BtnId::AmJoin: join_americasm_server(); break;
+            case BtnId::AmGet:  ShellExecuteW(nullptr, L"open", AMERICASM_SITE, nullptr, nullptr, SW_SHOWNORMAL); break;
             case BtnId::MpSubBrowser:
                 mp_view = 0;
                 sync_tab_controls();
@@ -1877,6 +2020,33 @@ public:
         br->Release();
     }
 
+    void draw_text_clipped(const std::wstring& s, D2D1_RECT_F r, IDWriteTextFormat* tf, uint32_t col) {
+        rt->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+        draw_text(s, r, tf, col);
+        rt->PopAxisAlignedClip();
+    }
+
+    DWRITE_TEXT_METRICS measure(const std::wstring& s, IDWriteTextFormat* tf, float width) {
+        DWRITE_TEXT_METRICS tm = {};
+        IDWriteTextLayout* layout = nullptr;
+        if (SUCCEEDED(dw_factory->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, width, 1000.0f, &layout))) {
+            layout->GetMetrics(&tm);
+            layout->Release();
+        }
+        return tm;
+    }
+
+    // Shortens `s` with an ellipsis until it fits on one line of `width`.
+    std::wstring fit_line(const std::wstring& s, IDWriteTextFormat* tf, float width) {
+        std::wstring cut = s, shown = s;
+        while (!cut.empty() && measure(shown, tf, 10000.0f).widthIncludingTrailingWhitespace > width) {
+            if (IS_LOW_SURROGATE(cut.back()) && cut.size() > 1) cut.pop_back();
+            cut.pop_back();
+            shown = cut + L"\u2026";
+        }
+        return shown;
+    }
+
     void draw_dot(float cx, float cy, float rad, uint32_t col) {
         ID2D1SolidColorBrush* br = nullptr;
         rt->CreateSolidColorBrush(rgba(col), &br);
@@ -2186,6 +2356,50 @@ public:
                     : L"Trust Status: COMMUNITY BUILT — contains local/unverified mod files.");
             draw_text(footer, { 264, 542, 996, 566 }, tf_muted, all_ver ? 0x86EFAC : 0xFCD34D);
         }
+    }
+
+    void render_americasm_tab() {
+        draw_text(tr_sentence("am_title"), { 264, 34, 996, 72 }, tf_hero, 0xFDF2F4);
+        draw_text(tr_sentence("am_sub"), { 264, 76, 996, 114 }, tf_body, 0x9C8894);
+        draw_text(i18n.tr("am_search"), { 264, 122, 620, 138 }, tf_label, 0xD9A3AE);
+        fill_round({ 264, 142, 620, 178 }, 0x141218, 8.0f);
+        stroke_round({ 264, 142, 620, 178 }, 0x322838, 8.0f);
+
+        const AmericasmServer* s = selected_americasm_server();
+        if (s) {
+            fill_round({ 636, 190, 996, 502 }, 0x141218, 10.0f);
+            stroke_round({ 636, 190, 996, 502 }, 0x28202D, 10.0f);
+            draw_text(americasm_players(*s), { 654, 206, 978, 224 }, tf_h2, s->full() || s->whitelisted ? 0xFCD34D : 0x34D399);
+            float y = 234 + std::clamp(measure(s->name, tf_h1, 324).height, 0.0f, 78.0f);
+            draw_text_clipped(s->name, { 654, 234, 978, y }, tf_h1, 0xFDF2F4);
+            if (!s->tags.empty()) {
+                draw_text_clipped(s->tags, { 654, y + 6, 978, y + 38 }, tf_muted, 0xD9A3AE);
+                y += 6 + std::clamp(measure(s->tags, tf_muted, 324).height, 0.0f, 32.0f);
+            }
+            if (!s->description.empty()) {
+                draw_line(654, y + 10, 978, y + 10, 0x241E28);
+                draw_text_clipped(s->description, { 654, y + 22, 978, 492 }, tf_body, 0xB39FA9);
+            }
+            if (am_shown.size() > 4) {
+                draw_text(std::to_wstring(am_page + 1) + L" / " + std::to_wstring((am_shown.size() + 3) / 4),
+                          { 344, 514, 540, 544 }, tf_btn_center, 0x9C8894);
+            }
+        } else {
+            const char* title = "am_loading";
+            const char* detail = nullptr;
+            if (!am_loading) {
+                switch (am_list.state) {
+                    case AmericasmState::Offline: title = "am_offline"; detail = "am_try_again"; break;
+                    case AmericasmState::Answer:  title = "am_answer"; break;
+                    default: title = am_list.servers.empty() ? "am_empty" : "am_no_match"; break;
+                }
+            }
+            fill_round({ 264, 190, 996, 286 }, 0x141218, 10.0f);
+            stroke_round({ 264, 190, 996, 286 }, 0x28202D, 10.0f);
+            draw_text(tr_sentence(title), { 286, 210, 974, 236 }, tf_h2, 0xFDF2F4);
+            if (detail) draw_text(tr_sentence(detail), { 286, 240, 974, 276 }, tf_body, 0x9C8894);
+        }
+        if (!am_installed) draw_text(tr_sentence("am_missing"), { 636, 512, 996, 564 }, tf_muted, 0xFCD34D);
     }
 
     void render_settings_tab() {
@@ -2595,6 +2809,7 @@ public:
                 case Tab::Play:        render_play_tab(); break;
                 case Tab::Ports:       render_ports_tab(); break;
                 case Tab::Multiplayer: render_multiplayer_tab(); break;
+                case Tab::AmericasM:   render_americasm_tab(); break;
                 case Tab::Settings:    render_settings_tab(); break;
                 case Tab::Profiles:    render_profiles_tab(); break;
                 case Tab::Saves:       render_saves_tab(); break;
@@ -2656,6 +2871,11 @@ public:
             }
             case WM_COMMAND: {
                 if (LOWORD(wp) == ID_EDIT_MANIFEST && HIWORD(wp) == EN_CHANGE) {
+                    app->rebuild_buttons();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                if (LOWORD(wp) == ID_EDIT_AM_SEARCH && HIWORD(wp) == EN_CHANGE) {
+                    app->am_page = 0;
                     app->rebuild_buttons();
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
